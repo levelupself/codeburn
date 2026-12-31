@@ -4,6 +4,7 @@ import React, { useState, useCallback, useEffect, useRef } from 'react'
 import { render, Box, Text, useInput, useApp, useWindowSize } from 'ink'
 import { CATEGORY_LABELS, type DateRange, type ProjectSummary, type TaskCategory } from './types.js'
 import { formatCost, formatTokens } from './format.js'
+import { cacheHitFraction } from './cache-hit-rate.js'
 import { parseAllSessions, filterProjectsByName } from './parser.js'
 import { loadPricing, getPricingMetadata } from './models.js'
 import { summarizeProjectQuality } from './data-quality.js'
@@ -153,7 +154,7 @@ function renderPlanBar(percentUsed: number, width: number): string {
   return `${'▓'.repeat(width)}${'▶'.repeat(chevrons)}`
 }
 
-function Overview({ projects, label, width, planUsage }: { projects: ProjectSummary[]; label: string; width: number; planUsage?: PlanUsage }) {
+export function Overview({ projects, label, width, planUsage }: { projects: ProjectSummary[]; label: string; width: number; planUsage?: PlanUsage }) {
   const totalCost = projects.reduce((s, p) => s + p.totalCostUSD, 0)
   const totalCalls = projects.reduce((s, p) => s + p.totalApiCalls, 0)
   const totalSessions = projects.reduce((s, p) => s + p.sessions.length, 0)
@@ -162,9 +163,7 @@ function Overview({ projects, label, width, planUsage }: { projects: ProjectSumm
   const totalOutput = allSessions.reduce((s, sess) => s + sess.totalOutputTokens, 0)
   const totalCacheRead = allSessions.reduce((s, sess) => s + sess.totalCacheReadTokens, 0)
   const totalCacheWrite = allSessions.reduce((s, sess) => s + sess.totalCacheWriteTokens, 0)
-  const allInputTokens = totalInput + totalCacheRead + totalCacheWrite
-  const cacheHit = allInputTokens > 0
-    ? (totalCacheRead / allInputTokens) * 100 : 0
+  const cacheHit = (cacheHitFraction(totalInput, totalCacheRead) ?? 0) * 100
   const planLabel = planUsage ? `${planDisplayName(planUsage.plan.id)}: ${formatCost(planUsage.spentApiEquivalentUsd)} API-equivalent vs ${formatCost(planUsage.budgetUsd)} plan` : ''
   const planPct = planUsage ? `${planUsage.percentUsed.toFixed(1)}%` : ''
   const planColor = planUsage
@@ -299,17 +298,16 @@ const MODEL_COL_CACHE = 7
 const MODEL_COL_CALLS = 7
 const MODEL_NAME_WIDTH = 14
 
-function ModelBreakdown({ projects, pw, bw }: { projects: ProjectSummary[]; pw: number; bw: number }) {
-  const modelTotals: Record<string, { calls: number; costUSD: number; freshInput: number; cacheRead: number; cacheWrite: number }> = {}
+export function ModelBreakdown({ projects, pw, bw }: { projects: ProjectSummary[]; pw: number; bw: number }) {
+  const modelTotals: Record<string, { calls: number; costUSD: number; freshInput: number; cacheRead: number }> = {}
   for (const project of projects) {
     for (const session of project.sessions) {
       for (const [model, data] of Object.entries(session.modelBreakdown)) {
-        if (!modelTotals[model]) modelTotals[model] = { calls: 0, costUSD: 0, freshInput: 0, cacheRead: 0, cacheWrite: 0 }
+        if (!modelTotals[model]) modelTotals[model] = { calls: 0, costUSD: 0, freshInput: 0, cacheRead: 0 }
         modelTotals[model].calls += data.calls
         modelTotals[model].costUSD += data.costUSD
         modelTotals[model].freshInput += data.tokens.inputTokens
         modelTotals[model].cacheRead += data.tokens.cacheReadInputTokens
-        modelTotals[model].cacheWrite += data.tokens.cacheCreationInputTokens
       }
     }
   }
@@ -320,9 +318,8 @@ function ModelBreakdown({ projects, pw, bw }: { projects: ProjectSummary[]; pw: 
     <Panel title="By Model" color={PANEL_COLORS.model} width={pw}>
       <Text dimColor wrap="truncate-end">{''.padEnd(bw + 1 + MODEL_NAME_WIDTH)}{'cost'.padStart(MODEL_COL_COST)}{'cache'.padStart(MODEL_COL_CACHE)}{'calls'.padStart(MODEL_COL_CALLS)}</Text>
       {sorted.map(([model, data], i) => {
-        const totalInput = data.freshInput + data.cacheRead + data.cacheWrite
-        const cacheHit = totalInput > 0 ? (data.cacheRead / totalInput) * 100 : 0
-        const cacheLabel = totalInput > 0 ? `${cacheHit.toFixed(1)}%` : '-'
+        const cacheHit = cacheHitFraction(data.freshInput, data.cacheRead)
+        const cacheLabel = cacheHit === null ? '-' : `${(cacheHit * 100).toFixed(1)}%`
         return (
           <Text key={`${model}-${i}`} wrap="truncate-end">
             <HBar value={data.costUSD} max={maxCost} width={bw} />

@@ -227,7 +227,7 @@ Or press `c` in the dashboard to enter compare mode. Arrow keys switch periods, 
 | Efficiency | Cost per call | Average cost per API call |
 | Efficiency | Cost per edit | Average cost per edit turn |
 | Efficiency | Output tokens per call | Average output tokens per call |
-| Efficiency | Cache hit rate | Proportion of input from cache |
+| Efficiency | Cache hit rate | Cache reads / (fresh input + cache reads); cache writes excluded |
 
 Also compares per-category one-shot rates, delegation rate, planning rate, average tools per turn, and fast mode usage.
 

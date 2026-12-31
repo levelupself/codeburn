@@ -61,6 +61,14 @@ therefore neither creates nor refreshes `daily-cache.json`, and its stderr
 unknown-model warning names only models met by those parses, matching
 `today`/`month --format json`. Dashboard, `status` and menubar still hydrate.
 
+Cache hit rate has one definition, `src/cache-hit-rate.ts`, shared by the JSON
+report (`overview.cacheHitPercent`), menubar payload, dashboard overview and model
+rows, and `compare`: cache reads / (fresh input + cache reads). Cache writes are
+excluded because they are tokens being stored, not served. With no fresh input and
+no cache reads, the report and menubar show 0, the dashboard overview `0.0%`, its
+model rows `-`, and `compare` no value. `tests/cache-hit-rate.test.ts` and the
+matching case in `tests/cli-report-quality.test.ts` pin this across surfaces.
+
 Usage provenance is currently audited for Codex: `costIsEstimated: true` means the
 existing character-based token approximation, and `false` means token-count events.
 The marker survives normalized calls and session aggregation. Existing v2 parsed
