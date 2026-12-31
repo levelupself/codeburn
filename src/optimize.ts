@@ -1,4 +1,5 @@
 import chalk from 'chalk'
+import { createHash } from 'crypto'
 import { readdir, stat } from 'fs/promises'
 import { existsSync, statSync } from 'fs'
 import { basename, join } from 'path'
@@ -160,11 +161,15 @@ export type ApiCallMeta = {
   recent?: boolean
 }
 
+/// Transcript-derived evidence from the selected Claude projects only, plus the
+/// invocation evidence that global ~/.claude setup checks read from every Claude
+/// transcript in range ("never invoked in this period" must not depend on the selection).
 type ScanData = {
   toolCalls: ToolCall[]
   projectCwds: Set<string>
   apiCalls: ApiCallMeta[]
-  userMessages: string[]
+  setupToolCalls: ToolCall[]
+  setupUserMessages: string[]
 }
 
 // ============================================================================
@@ -305,31 +310,60 @@ export async function scanJsonlFile(
   return { calls, cwds, apiCalls, userMessages }
 }
 
-async function scanSessions(dateRange?: DateRange): Promise<ScanData> {
+/// Calls the global setup checks consult: agent/skill invocations and MCP server use.
+function isSetupEvidenceCall(call: ToolCall): boolean {
+  return call.name === 'Agent' || call.name === 'Task' || call.name === 'Skill' || call.name.startsWith('mcp__')
+}
+
+/// Claude project directories the selection actually contains Claude usage for. A
+/// project name alone is not enough: providers merge into one project by name, so a
+/// provider-filtered selection can carry a Claude project's name with no Claude sessions.
+function selectedClaudeProjects(projects: ProjectSummary[]): Set<string> {
+  const selected = new Set<string>()
+  for (const project of projects) {
+    for (const session of project.sessions) {
+      if (session.turns.some(turn => turn.assistantCalls.some(call => call.provider === 'claude'))) {
+        selected.add(session.project)
+      }
+    }
+  }
+  return selected
+}
+
+async function scanSessions(selectedProjects: Set<string>, dateRange?: DateRange): Promise<ScanData> {
   const sources = await discoverAllSessions('claude')
   const allCalls: ToolCall[] = []
   const allCwds = new Set<string>()
   const allApiCalls: ApiCallMeta[] = []
-  const allUserMessages: string[] = []
+  const setupCalls: ToolCall[] = []
+  const setupUserMessages: string[] = []
 
-  const tasks: Array<{ file: string; project: string }> = []
+  const tasks: Array<{ file: string; project: string; selected: boolean }> = []
   for (const source of sources) {
     const files = await collectJsonlFiles(source.path)
     for (const file of files) {
       if (await isFileStaleForRange(file, dateRange)) continue
-      tasks.push({ file, project: source.project })
+      tasks.push({ file, project: source.project, selected: selectedProjects.has(source.project) })
     }
   }
 
-  await runWithConcurrency(tasks, FILE_READ_CONCURRENCY, async ({ file, project }) => {
+  await runWithConcurrency(tasks, FILE_READ_CONCURRENCY, async ({ file, project, selected }) => {
     const { calls, cwds, apiCalls, userMessages } = await scanJsonlFile(file, project, dateRange)
+    for (const call of calls) if (isSetupEvidenceCall(call)) setupCalls.push(call)
+    setupUserMessages.push(...userMessages)
+    if (!selected) return
     allCalls.push(...calls)
     for (const cwd of cwds) allCwds.add(cwd)
     allApiCalls.push(...apiCalls)
-    allUserMessages.push(...userMessages)
   })
 
-  return { toolCalls: allCalls, projectCwds: allCwds, apiCalls: allApiCalls, userMessages: allUserMessages }
+  return {
+    toolCalls: allCalls,
+    projectCwds: allCwds,
+    apiCalls: allApiCalls,
+    setupToolCalls: setupCalls,
+    setupUserMessages,
+  }
 }
 
 // ============================================================================
@@ -1367,12 +1401,44 @@ function computeInputCostRate(projects: ProjectSummary[]): number {
 // ============================================================================
 
 type CacheEntry = { data: OptimizeResult; ts: number }
+const MAX_RESULT_CACHE_ENTRIES = 16
 const resultCache = new Map<string, CacheEntry>()
 
+/// Keys on the selection's identity (every project and session, with provider and
+/// usage), not just its size: two selections with equal counts must not share a result.
 function cacheKey(projects: ProjectSummary[], dateRange: DateRange | undefined): string {
   const dr = dateRange ? `${dateRange.start.getTime()}-${dateRange.end.getTime()}` : 'all'
-  const fingerprint = projects.length + ':' + projects.reduce((s, p) => s + p.totalApiCalls, 0)
-  return `${dr}:${fingerprint}`
+  const selection = projects.map(p => [
+    p.project,
+    p.projectPath,
+    p.sessions.map(s => [
+      s.project,
+      s.sessionId,
+      [...new Set(s.turns.flatMap(t => t.assistantCalls.map(c => c.provider)))].sort(),
+      s.apiCalls,
+      s.totalCostUSD,
+    ]),
+  ])
+  return `${dr}:${createHash('sha256').update(JSON.stringify(selection)).digest('hex')}`
+}
+
+function resultCachePut(key: string, data: OptimizeResult): void {
+  const now = Date.now()
+  for (const [k, v] of resultCache) {
+    if (now - v.ts >= RESULT_CACHE_TTL_MS) resultCache.delete(k)
+  }
+  resultCache.delete(key)
+  while (resultCache.size >= MAX_RESULT_CACHE_ENTRIES) {
+    const oldest = resultCache.keys().next().value
+    if (oldest === undefined) break
+    resultCache.delete(oldest)
+  }
+  resultCache.set(key, { data, ts: now })
+}
+
+/// Test seam: the number of cached optimize results currently held.
+export function optimizeResultCacheSize(): number {
+  return resultCache.size
 }
 
 export async function scanAndDetect(
@@ -1388,7 +1454,8 @@ export async function scanAndDetect(
   if (cached && Date.now() - cached.ts < RESULT_CACHE_TTL_MS) return cached.data
 
   const costRate = computeInputCostRate(projects)
-  const { toolCalls, projectCwds, apiCalls, userMessages } = await scanSessions(dateRange)
+  const { toolCalls, projectCwds, apiCalls, setupToolCalls, setupUserMessages } =
+    await scanSessions(selectedClaudeProjects(projects), dateRange)
   const mcpCoverage = aggregateMcpCoverage(projects)
 
   const findings: WasteFinding[] = []
@@ -1397,7 +1464,7 @@ export async function scanAndDetect(
     () => detectLowReadEditRatio(toolCalls),
     () => detectJunkReads(toolCalls, dateRange),
     () => detectDuplicateReads(toolCalls, dateRange),
-    () => detectUnusedMcp(toolCalls, projects, projectCwds, mcpCoverage),
+    () => detectUnusedMcp(setupToolCalls, projects, projectCwds, mcpCoverage),
     () => detectMcpToolCoverage(projects, mcpCoverage),
     () => detectSessionOutliers(projects),
     () => detectBloatedClaudeMd(projectCwds),
@@ -1409,16 +1476,16 @@ export async function scanAndDetect(
   }
 
   const ghostResults = await Promise.all([
-    detectGhostAgents(toolCalls),
-    detectGhostSkills(toolCalls),
-    detectGhostCommands(userMessages),
+    detectGhostAgents(setupToolCalls),
+    detectGhostSkills(setupToolCalls),
+    detectGhostCommands(setupUserMessages),
   ])
   for (const f of ghostResults) if (f) findings.push(f)
 
   findings.sort((a, b) => urgencyScore(b) - urgencyScore(a))
   const { score, grade } = computeHealth(findings)
   const result: OptimizeResult = { findings, costRate, healthScore: score, healthGrade: grade }
-  resultCache.set(key, { data: result, ts: Date.now() })
+  resultCachePut(key, result)
   return result
 }
 

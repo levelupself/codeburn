@@ -439,7 +439,11 @@ program
           ...getDaysInRange(cache, toDateString(historyStart), yesterdayStr),
           ...aggregateProjectsIntoDays(todayProjects).filter(d => d.date === toDateString(todayStart)),
         ]
-        scanProjects = isAllProviders ? todayProjects : await parseAllSessions(scanRange, pf)
+        // Optimize scopes its transcript scan to the projects it is given, so it needs the
+        // whole period's projects, not just today's.
+        scanProjects = !isAllProviders
+          ? await parseAllSessions(scanRange, pf)
+          : opts.optimize === false ? [] : await parseAllSessions(scanRange, 'all')
       }
 
       const currentDays = fullHistory.filter(d => d.date >= rangeStartStr && d.date <= rangeEndStr)

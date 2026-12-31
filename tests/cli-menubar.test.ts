@@ -164,3 +164,24 @@ it('keeps full filtered history outside the current period and leaves a warm cac
   expect(payload.history.daily[0].topModels[0].cost).toBeCloseTo(0.315, 6)
   expect(await readFile(cachePath, 'utf-8')).toBe(cacheBefore)
 })
+
+it('scopes all-provider optimize findings to the whole period, not just today', async () => {
+  // Junk reads happened yesterday in a project with no activity today.
+  const dir = join(home, '.claude', 'projects', 'gamma')
+  await mkdir(dir, { recursive: true })
+  const base = { sessionId: 'gamma-yesterday', cwd: join(home, 'gamma'), timestamp: day(-1) }
+  const records = [
+    { ...base, type: 'user', message: { role: 'user', content: 'Look around' } },
+    { ...base, type: 'assistant', message: {
+      id: 'gamma-msg', role: 'assistant', model: 'claude-sonnet-4-5',
+      content: ['a', 'b', 'c'].map((pkg, i) => ({
+        type: 'tool_use', id: `gamma-read-${i}`, name: 'Read', input: { file_path: `/gamma/node_modules/${pkg}/index.js` },
+      })),
+      usage: { input_tokens: 1000, output_tokens: 100 },
+    } },
+  ]
+  await writeFile(join(dir, 'gamma-yesterday.jsonl'), records.map(r => JSON.stringify(r)).join('\n') + '\n')
+
+  const payload: MenubarPayload = runCli(['status', '--format', 'menubar-json', '--period', 'week'])
+  expect(payload.optimize.topFindings.map(f => f.title)).toContain('Claude is reading build/dependency folders')
+})
