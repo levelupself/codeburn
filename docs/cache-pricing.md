@@ -53,6 +53,14 @@ session summaries. Counts come from the selected calls after date/provider/proje
 filters, never from the process-global warning set or the number of parsing passes.
 They therefore survive warm Codex caches and exclude hydration-only usage.
 
+`report --format json` does not hydrate the daily cache: it parses only the
+selected provider/range plus, for period-based reports with a configured plan,
+the plan period for that plan's provider. Custom `--from`/`--to` reports do not
+load plan usage. It
+therefore neither creates nor refreshes `daily-cache.json`, and its stderr
+unknown-model warning names only models met by those parses, matching
+`today`/`month --format json`. Dashboard, `status` and menubar still hydrate.
+
 Usage provenance is currently audited for Codex: `costIsEstimated: true` means the
 existing character-based token approximation, and `false` means token-count events.
 The marker survives normalized calls and session aggregation. Existing v2 parsed
