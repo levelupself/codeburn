@@ -30,6 +30,7 @@ function fixture(fresh: number, read: number, write: number): ProjectSummary[] {
   const tokens = usage(fresh, read, write)
   const turn: ClassifiedTurn = {
     timestamp: TIMESTAMP,
+    sessionId: 's1',
     category: 'coding',
     retries: 0,
     hasEdits: false,
