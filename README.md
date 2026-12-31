@@ -8,7 +8,7 @@
     <a href="https://www.npmjs.com/package/codeburn"><img src="https://img.shields.io/npm/v/codeburn.svg" alt="npm version" /></a>
     <a href="https://www.npmjs.com/package/codeburn"><img src="https://img.shields.io/npm/dt/codeburn.svg" alt="total downloads" /></a>                                                       
     <a href="https://github.com/getagentseal/codeburn/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/codeburn.svg" alt="license" /></a>                                            
-    <a href="https://github.com/getagentseal/codeburn"><img src="https://img.shields.io/badge/node-%3E%3D22.13.0-brightgreen.svg" alt="node version" /></a>                                        
+    <a href="https://github.com/getagentseal/codeburn"><img src="https://img.shields.io/badge/node-%3E%3D22.13.0-brightgreen.svg" alt="node version" /></a>
     <a href="https://discord.gg/pJ2DMWvtAx"><img src="https://img.shields.io/badge/discord-join-5865F2?logo=discord&logoColor=white" alt="Discord" /></a>                                     
     <a href="https://github.com/sponsors/iamtoruk"><img src="https://img.shields.io/badge/sponsor-♥-ea4aaa?logo=github" alt="Sponsor" /></a>                                                  
   </p> 
@@ -138,7 +138,7 @@ A provider is one adapter file plus registry wiring and tests:
 
 1. Implement the `Provider` type from `src/providers/types.ts` in `src/providers/<name>.ts` (see `src/providers/codex.ts`). Export a factory that takes the data directory, as `createCodexProvider` does, so tests can point it at a temporary fixture directory.
 2. Register it in `src/providers/index.ts`: add pure-JS adapters to `coreProviders`; adapters that need `node:sqlite` or another optional import get a lazy loader wired into both `getAllProviders` and `getProvider`, like Cursor and OpenCode.
-3. Update the expected core list in `tests/provider-registry.test.ts`, and add `tests/providers/<name>.test.ts` covering at least session discovery and parsing of a representative fixture.
+3. Update `tests/provider-registry.test.ts` for the chosen registration path (change the expected core list only for core providers), and add `tests/providers/<name>.test.ts` covering at least session discovery and parsing of a representative fixture.
 4. If the provider reports model ids that do not match a price entry, add aliases or display names in `src/models.ts` and test their pricing.
 5. Optionally add the provider to the menu bar tabs (`mac/Sources/CodeBurnMenubar/AppStore.swift`, `gnome/indicator.js`, `gnome/prefs.js`) and to this README's provider table and environment variables.
 
