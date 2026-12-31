@@ -16,7 +16,7 @@ One command:
 npx codeburn menubar
 ```
 
-That's it. The command downloads the latest `.app` from GitHub Releases, drops it into `~/Applications`, clears Gatekeeper quarantine, and launches it. Re-running it upgrades in place with `--force`, or just launches the existing copy otherwise. An upgrade keeps the installed copy until the new bundle is in place and restores it if the replacement fails.
+That's it. The command downloads the latest `.app` from GitHub Releases, drops it into `~/Applications`, clears Gatekeeper quarantine, and launches it. Re-running it upgrades in place with `--force`, or just launches the existing copy otherwise. See the [CLI installation and recovery guidance](../README.md#menu-bar) for replacement behavior.
 
 If you already have the CLI installed globally (`npm install -g codeburn`), `codeburn menubar` works the same way.
 
