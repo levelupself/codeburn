@@ -1,6 +1,10 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { createCursorProvider } from '../../src/providers/cursor.js'
 import { getAllProviders } from '../../src/providers/index.js'
 import type { Provider } from '../../src/providers/types.js'
+import { createTestHome } from '../helpers/test-home.js'
 
 describe('cursor provider', () => {
   let cursorProvider: Provider
@@ -42,13 +46,30 @@ describe('cursor provider', () => {
 
   describe('session discovery', () => {
     it('returns empty when sqlite is not available', async () => {
-      const sessions = await cursorProvider.discoverSessions()
-      expect(Array.isArray(sessions)).toBe(true)
+      vi.resetModules()
+      vi.doMock('../../src/sqlite.js', async importOriginal => ({
+        ...await importOriginal<typeof import('../../src/sqlite.js')>(),
+        isSqliteAvailable: () => false,
+      }))
+      try {
+        const { createCursorProvider } = await import('../../src/providers/cursor.js')
+        const dbPath = join(await createTestHome(), 'state.vscdb')
+        await writeFile(dbPath, '')
+        expect(await createCursorProvider(dbPath).discoverSessions()).toEqual([])
+      } finally {
+        vi.doUnmock('../../src/sqlite.js')
+        vi.resetModules()
+      }
     })
 
     it('returns empty when db does not exist', async () => {
-      const sessions = await cursorProvider.discoverSessions()
-      expect(sessions.every(s => s.provider === 'cursor')).toBe(true)
+      expect(await cursorProvider.discoverSessions()).toEqual([])
+    })
+
+    it('discovers an existing database', async () => {
+      const dbPath = join(await createTestHome(), 'state.vscdb')
+      await writeFile(dbPath, '')
+      expect(await createCursorProvider(dbPath).discoverSessions()).toEqual([{ path: dbPath, project: 'cursor', provider: 'cursor' }])
     })
   })
 })

@@ -4,17 +4,6 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import * as fsUtils from '../src/fs-utils.js'
 
-vi.mock('os', async () => {
-  const actual = await vi.importActual<typeof import('os')>('os')
-  const fs = await vi.importActual<typeof import('fs')>('fs')
-  const fakeHome = fs.mkdtempSync(actual.tmpdir() + '/codeburn-home-')
-  fs.mkdirSync(fakeHome + '/.claude', { recursive: true })
-  process.env['CODEBURN_TEST_FAKE_HOME'] = fakeHome
-  return { ...actual, homedir: () => fakeHome }
-})
-
-const FAKE_HOME_FOR_MOCK = process.env['CODEBURN_TEST_FAKE_HOME']!
-
 import {
   detectBloatedClaudeMd,
   detectUnusedMcp,
@@ -36,7 +25,7 @@ import {
 // Helpers for filesystem fixtures
 // ============================================================================
 
-const FIXTURE_ROOTS: string[] = [FAKE_HOME_FOR_MOCK]
+const FIXTURE_ROOTS: string[] = []
 
 function makeFixtureRoot(): string {
   const dir = mkdtempSync(join(tmpdir(), 'codeburn-test-'))

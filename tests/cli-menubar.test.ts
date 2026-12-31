@@ -1,9 +1,8 @@
-import { spawnSync } from 'node:child_process'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MenubarPayload } from '../src/menubar-json.js'
+import { createTestHome, runCli } from './helpers/test-home.js'
 
 // Cases launch multiple CLI processes; startup time varies on shared CI runners.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 })
@@ -48,27 +47,15 @@ async function writeCodex() {
   await writeFile(join(dir, 'rollout-alpha.jsonl'), records.map(r => JSON.stringify(r)).join('\n') + '\n')
 }
 
-function runCli(args: string[]) {
-  const result = spawnSync(process.execPath, [
-    '--require', resolve('tests/helpers/offline-home.cjs'), '--import', 'tsx', 'src/cli.ts', ...args,
-  ], {
-    encoding: 'utf-8', timeout: 30000,
-    env: {
-      ...process.env, HOME: home, CODEBURN_TEST_HOME: home,
-      CODEBURN_CACHE_DIR: join(home, 'cache'),
-      CLAUDE_CONFIG_DIR: join(home, '.claude'), CODEX_HOME: join(home, '.codex'),
-      QWEN_DATA_DIR: join(home, '.qwen'), FACTORY_DIR: join(home, '.factory'),
-      XDG_DATA_HOME: join(home, '.local', 'share'), GOOSE_PATH_ROOT: join(home, '.goose'),
-      TZ: 'UTC', CODEBURN_TZ: 'UTC',
-    },
-  })
+function runJson(args: string[]) {
+  const result = runCli(home, args, { cacheDir: join(home, 'cache') })
   expect(result.error).toBeUndefined()
   expect(result.status, result.stderr).toBe(0)
   return JSON.parse(result.stdout)
 }
 
 function menubar(filters: string[] = [], period = 'week'): MenubarPayload {
-  return runCli(['status', '--format', 'menubar-json', '--no-optimize', '--period', period, ...filters])
+  return runJson(['status', '--format', 'menubar-json', '--no-optimize', '--period', period, ...filters])
 }
 
 function expectScope(payload: MenubarPayload, cost: number, calls: number, yesterdayCost: number) {
@@ -82,7 +69,7 @@ function expectScope(payload: MenubarPayload, cost: number, calls: number, yeste
 }
 
 beforeEach(async () => {
-  home = await mkdtemp(join(tmpdir(), 'codeburn-menubar-'))
+  home = await createTestHome('menubar-')
   await writeClaude('alpha', 'alpha-yesterday', -1, 100000)
   await writeClaude('alpha', 'alpha-today', 0, 10000)
   await writeClaude('beta', 'beta-yesterday', -1, 300000)
@@ -182,6 +169,6 @@ it('scopes all-provider optimize findings to the whole period, not just today', 
   ]
   await writeFile(join(dir, 'gamma-yesterday.jsonl'), records.map(r => JSON.stringify(r)).join('\n') + '\n')
 
-  const payload: MenubarPayload = runCli(['status', '--format', 'menubar-json', '--period', 'week'])
+  const payload: MenubarPayload = runJson(['status', '--format', 'menubar-json', '--period', 'week'])
   expect(payload.optimize.topFindings.map(f => f.title)).toContain('Claude is reading build/dependency folders')
 })

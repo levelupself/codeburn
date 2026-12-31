@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+
+import { applyTestHome, createTestHome } from './helpers/test-home.js'
 
 type CurrencyModule = typeof import('../src/currency.js')
 
 let home: string
-let originalHome: string | undefined
+let restoreHome: () => void
 let currency: CurrencyModule
 
 const ratePath = () => join(home, '.cache', 'codeburn', 'exchange-rate.json')
@@ -31,9 +32,8 @@ function expectUsdFallback(requested: string) {
 }
 
 beforeEach(async () => {
-  home = await mkdtemp(join(tmpdir(), 'codeburn-currency-'))
-  originalHome = process.env['HOME']
-  process.env['HOME'] = home
+  home = await createTestHome('currency-')
+  restoreHome = applyTestHome(home)
   vi.resetModules()
   currency = await import('../src/currency.js')
 })
@@ -41,8 +41,7 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
-  if (originalHome === undefined) delete process.env['HOME']
-  else process.env['HOME'] = originalHome
+  restoreHome()
   await rm(home, { recursive: true, force: true })
 })
 

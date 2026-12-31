@@ -1,10 +1,10 @@
-import { describe, it, expect, afterEach, beforeEach } from 'vitest'
-import { mkdtemp, mkdir, cp, rm } from 'fs/promises'
-import { tmpdir } from 'os'
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { mkdir, cp, rm } from 'fs/promises'
 import { join } from 'path'
 
 import { parseAllSessions } from '../../src/parser.js'
 import type { DateRange } from '../../src/types.js'
+import { createTestHome } from '../helpers/test-home.js'
 
 // Fixtures carry timestamp 2026-04-16T00:00:00Z. The range below must stay
 // wide enough to include that date; if the fixtures move, move FIXTURE_DAY too.
@@ -20,27 +20,12 @@ function makeRange(offsetMs: number): DateRange {
   }
 }
 
-// Hermeticity note: the Claude provider also scans a fixed Desktop sessions
-// dir independent of CLAUDE_CONFIG_DIR. The narrow dateRange above excludes
-// any real sessions in practice, but these tests are not strictly isolated
-// on a machine with April 2026 Claude Desktop activity. A stricter fix
-// belongs in a follow-up to discoverSessions itself.
-
 describe('HIGH-1 prototype pollution via unchecked bracket-assign', () => {
   const tmpDirs: string[] = []
-  let originalConfigDir: string | undefined
-
-  beforeEach(() => {
-    originalConfigDir = process.env['CLAUDE_CONFIG_DIR']
-  })
 
   afterEach(async () => {
     delete (Object.prototype as Record<string, unknown>).calls
-    if (originalConfigDir === undefined) {
-      delete process.env['CLAUDE_CONFIG_DIR']
-    } else {
-      process.env['CLAUDE_CONFIG_DIR'] = originalConfigDir
-    }
+    vi.unstubAllEnvs()
     while (tmpDirs.length > 0) {
       const d = tmpDirs.pop()
       if (d) await rm(d, { recursive: true, force: true })
@@ -48,12 +33,12 @@ describe('HIGH-1 prototype pollution via unchecked bracket-assign', () => {
   })
 
   async function setupPoc(fixture: string): Promise<string> {
-    const base = await mkdtemp(join(tmpdir(), 'codeburn-sec-'))
+    const base = await createTestHome('sec-')
     tmpDirs.push(base)
     const projectDir = join(base, 'projects', PROJECT_NAME)
     await mkdir(projectDir, { recursive: true })
     await cp(join(__dirname, '..', 'fixtures', 'security', fixture), join(projectDir, 'pwn.jsonl'))
-    process.env['CLAUDE_CONFIG_DIR'] = base
+    vi.stubEnv('CLAUDE_CONFIG_DIR', base)
     return base
   }
 
