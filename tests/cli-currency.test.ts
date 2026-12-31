@@ -48,7 +48,8 @@ beforeEach(async () => {
 })
 afterEach(async () => { await rm(home, { recursive: true, force: true }) })
 
-describe('CLI currency conversion', () => {
+// Each case starts multiple CLI processes; allow for startup under CI load.
+describe('CLI currency conversion', { timeout: 30_000 }, () => {
   it('reports USD, not a 1:1 "converted" amount, when the rate is unavailable', async () => {
     const baseline = report().data
     expect(baseline.currency).toBe('USD')
