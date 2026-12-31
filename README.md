@@ -212,6 +212,8 @@ Scans your sessions and your `~/.claude/` setup for waste patterns:
 - Bloated `CLAUDE.md` files (with `@-import` expansion counted)
 - Cache creation overhead and junk directory reads
 
+Session findings (re-reads, junk reads, Read:Edit ratio, cache overhead, `CLAUDE.md` and project MCP configs) come only from the Claude sessions in the selected provider, project and period, so a non-Claude `--provider` gets no Claude transcript findings. Checks of your global `~/.claude/` setup (ghost agents, skills and commands, and whether a configured MCP server was used at all) still count invocations from every Claude session in the period, so an item used only in another project is not reported as unused.
+
 Each finding shows the estimated token and dollar savings plus a ready-to-paste fix: a `CLAUDE.md` line, an environment variable, or a `mv` command to archive unused items. Findings are ranked by urgency (impact weighted against observed waste) and rolled up into an A to F setup health grade. Repeat runs classify each finding as new, improving, or resolved against a 48-hour recent window.
 
 You can also open it inline from the dashboard: press `o` when a finding count appears in the status bar, `b` to return.

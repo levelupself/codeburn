@@ -15,6 +15,15 @@
 - **Session cost outlier detector.** New `optimize` finding flags sessions costing more than 2x their peer-session average within the same project. Ignores sub-$1 outliers to avoid noise. Requires at least 3 sessions per project for a baseline.
 
 ### Fixed (CLI)
+- **Optimize follows the selected data.** `optimize`, the dashboard optimize
+  view and menubar optimize findings now take session findings only from the
+  Claude sessions in the selected provider, project and period. Before, they
+  scanned every Claude transcript, so a project filter or a non-Claude
+  provider could show waste from unrelated work. The result cache is keyed on
+  the selection's identity rather than its project and call counts, so two
+  equal-sized selections no longer share findings, and it holds at most 16
+  entries. Global `~/.claude/` setup checks still count invocations from all
+  Claude sessions in the period.
 - **Names like `__proto__`, `constructor` and `toString` are ordinary names everywhere.**
   The parser already kept them safe, but downstream daily aggregation, JSON reports,
   CSV export, the menubar payload, the dashboard and `model-alias` rebuilt plain `{}`
