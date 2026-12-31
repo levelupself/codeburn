@@ -20,8 +20,15 @@ alias additions, target changes, removals, and live/snapshot rate changes; it do
 not require deleting either source data or parsed Codex entries. Unknown-model
 names are retained with daily aggregates and replayed under the matching context,
 including when old source mtimes exclude those files from today's parse. Changes
-to parsing or charging formulas still require the appropriate cache version/floor
+to parsing, aggregation, or charging formulas still require the appropriate cache version/floor
 bump; the context hash detects data changes, not arbitrary code changes.
+
+Daily caches produced before prototype-safe aggregation are rejected even when
+their pricing context matches: model names such as `__proto__`, `constructor`,
+and `toString` may have been lost from their breakdowns. The existing loader
+attempts a version-suffixed backup before hydration rebuilds the normal backfill
+from provider calls. The version floor is defined in `src/daily-cache.ts`; the
+historical-cache upgrade regression is in `tests/cli-prototype-keys.test.ts`.
 
 ## Cursor follow-up
 
