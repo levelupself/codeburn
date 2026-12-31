@@ -70,6 +70,18 @@ describe('CLI currency conversion', () => {
     expect(shown).not.toContain('1 USD = 1 EUR')
   })
 
+  it('clears the unavailable-rate warning when resetting to USD', async () => {
+    await setPreference('EUR')
+
+    const reset = run(['currency', '--reset'])
+    expect(reset.stdout).toContain('Currency reset to USD.')
+    expect(reset.stderr).not.toMatch(/exchange rate/)
+
+    const status = run(['currency'])
+    expect(status.stdout).toContain('Currency: USD (default)')
+    expect(status.stderr).not.toMatch(/exchange rate/)
+  })
+
   it('keeps converted output unchanged when a rate is available', async () => {
     const baseline = report().data
     await setPreference('EUR')

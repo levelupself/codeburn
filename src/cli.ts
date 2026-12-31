@@ -651,6 +651,7 @@ program
       const config = await readConfig()
       delete config.currency
       await saveConfig(config)
+      await loadCurrency()
       console.log('\n  Currency reset to USD.\n')
       return
     }
