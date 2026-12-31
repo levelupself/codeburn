@@ -6,6 +6,7 @@ This file is the project's committed home for project-intrinsic agent knowledge:
 - Pricing/cache and report-quality contracts, including provider coverage limits and the Codex/Cursor parsed-cache contracts, are in `docs/cache-pricing.md`; process-isolated regressions are in `tests/cli-codex-repricing.test.ts`, `tests/cli-cursor-repricing.test.ts` and `tests/cli-report-quality.test.ts`.
 - See README Development for synthetic-home isolation and host-home guard exemptions. Spawn CLI children only via `tests/helpers/test-home.ts` (`runCli`/`spawnCli`/`cliEnv`); a new provider path env var must be added to `PATH_OVERRIDE_VARS` in `tests/helpers/isolation.cjs`.
 - Codex and Cursor cache persistence and source fingerprint validation live in `src/codex-cache.ts` and `src/cursor-cache.ts`; failure recovery tests are in `tests/codex-cache-write.test.ts` and `tests/cursor-cache-write.test.ts`. `CODEBURN_CACHE_DIR` redirects only some caches (see README Environment Variables); price and FX caches still use `~/.cache/codeburn`, so it does not fully isolate experiments.
+- `codeburn optimize`'s exact colored report is pinned by `tests/optimize-output.test.ts` (fixtures in `tests/helpers/optimize-fixture.ts`); an intended report change regenerates `tests/__snapshots__/optimize-output/*.ansi` with `-u` and reviews that diff. Workflow actions and Semgrep are SHA/version-pinned and checked by `tests/ci-pins.test.ts`; README Development has the bump procedure.
 
 ## Maintaining this file
 
