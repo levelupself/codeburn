@@ -39,7 +39,7 @@ Each call keeps its `pricingModel` beside the display `model`, because rows with
 a null or `default` model are priced as `claude-sonnet-4-5` but displayed as
 `cursor-auto`; pricing the display label could apply a `cursor-auto` alias and
 break cold/warm parity. Entries from older versions, or with any call lacking a
-pricing model, are discarded and rebuilt from the unchanged database. Daily
+string `pricingModel`, are discarded and rebuilt from the database. Daily
 pricing-context invalidation then rebuilds history from repriced provider calls.
 
 An entry is reused only for the same canonical database path while the size and
