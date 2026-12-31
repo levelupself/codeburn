@@ -402,13 +402,15 @@ Use Node.js 22.13.0+ and the committed lockfile:
 
 ```bash
 npm ci
-npm test -- --run
+npm test -- --run            # full suite: unit and integration groups
 npm run typecheck            # production src/ with strict TypeScript settings
 npm run build                # offline; bundles committed src/data/litellm-snapshot.json
 node dist/cli.js --help
 ```
 
-CI runs these checks on Node 22.13.0 (the SQLite floor), current Node 22, and Node 24, alongside Semgrep. Node [22.13.0 unflagged node:sqlite](https://nodejs.org/en/blog/release/v22.13.0); earlier Node 22 releases need an experimental flag and are unsupported here.
+The suite has two groups, defined in `vitest.config.ts`. `npm run test:unit` gives fast feedback and deliberately omits the integration group: tests that spawn the CLI, run the offline build, or allocate a >60 MB cache payload. `npm run test:integration` runs only that group with at most two workers. The full suite runs both groups together.
+
+CI runs the full suite and typecheck on Node 22.13.0 (the SQLite floor), current Node 22, and Node 24, alongside Semgrep. The suite's `tests/build-offline.test.ts` performs each entry's single build and checks offline help and the unchanged price snapshot, so CI does not build separately. Node [22.13.0 unflagged node:sqlite](https://nodejs.org/en/blog/release/v22.13.0); earlier Node 22 releases need an experimental flag and are unsupported here.
 
 Price updates are an explicit maintainer action requiring network access:
 

@@ -136,16 +136,4 @@ describe('Codex cache write failures', () => {
     expect(await mod.getCachedCodexProject(session)).toBeNull()
     expect((await stat(finalPath)).size).toBe(Buffer.byteLength(previous))
   })
-
-  it('writes a cache larger than 60 MB completely', async () => {
-    await mod.writeCachedCodexResults(session, 'project', [
-      { costUSD: 3, userMessage: 'x'.repeat(60_543_405) } as ParsedProviderCall,
-    ], (await mod.fingerprintFile(session))!)
-    await mod.flushCodexCache()
-    const raw = await readFile(finalPath, 'utf8')
-    expect(raw.length).toBeGreaterThan(60_543_405)
-    expect(JSON.parse(raw).files[session].calls[0].userMessage.length).toBe(60_543_405)
-    expect((await readdir(dir)).filter(name => name.endsWith('.tmp'))).toEqual([])
-    expect(warning).not.toHaveBeenCalled()
-  })
 })

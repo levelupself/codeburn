@@ -16,6 +16,8 @@
     "typecheck": "tsc --noEmit",
     "dev": "tsx src/cli.ts",
     "test": "vitest",
+    "test:unit": "vitest --run --project unit",
+    "test:integration": "vitest --run --project integration --maxWorkers=2",
     "prepublishOnly": "npm run build"
   },
   "keywords": [

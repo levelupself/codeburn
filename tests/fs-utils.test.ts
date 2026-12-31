@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { mkdtemp, writeFile, rm } from 'fs/promises'
+import { mkdtemp, writeFile, rm, truncate } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
@@ -29,6 +29,13 @@ describe('readSessionFile', () => {
     return p
   }
 
+  // Sparse file: stat reports the size without allocating or writing it.
+  async function sparsePath(size: number): Promise<string> {
+    const p = await tmpPath('')
+    await truncate(p, size)
+    return p
+  }
+
   it('returns content for small files via readFile fast path', async () => {
     const p = await tmpPath('hello\nworld\n')
     expect(await readSessionFile(p)).toBe('hello\nworld\n')
@@ -42,13 +49,13 @@ describe('readSessionFile', () => {
   })
 
   it('returns null and skips files over the cap', async () => {
-    const p = await tmpPath(Buffer.alloc(MAX_SESSION_FILE_BYTES + 1, 'b'))
+    const p = await sparsePath(MAX_SESSION_FILE_BYTES + 1)
     expect(await readSessionFile(p)).toBeNull()
   })
 
   it('emits stderr warning under CODEBURN_VERBOSE=1 for skipped file', async () => {
     process.env.CODEBURN_VERBOSE = '1'
-    const p = await tmpPath(Buffer.alloc(MAX_SESSION_FILE_BYTES + 1, 'c'))
+    const p = await sparsePath(MAX_SESSION_FILE_BYTES + 1)
     const spy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
     await readSessionFile(p)
     expect(spy).toHaveBeenCalled()
