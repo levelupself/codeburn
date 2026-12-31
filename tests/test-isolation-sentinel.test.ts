@@ -41,7 +41,7 @@ function codexSession(codexHome: string) {
 
 function plantHostData() {
   const overrides = Object.fromEntries(PATH_OVERRIDE_VARS.map(name => [name, join(sentinel, 'override', name)]))
-  for (const root of Object.values(overrides)) put(join(root, 'sentinel'))
+  for (const root of Object.values(overrides)) put(join(root, '.sentinel-marker'))
   put(join(overrides['FACTORY_DIR']!, 'sessions', 'sentinel.jsonl'))
   put(join(overrides['QWEN_DATA_DIR']!, 'sentinel', 'sentinel.jsonl'))
   put(join(overrides['GOOSE_PATH_ROOT']!, 'data', 'sessions', 'sessions.db'))
