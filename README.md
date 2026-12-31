@@ -426,6 +426,8 @@ Every test file runs in a fresh synthetic home with provider override variables 
 
 CI runs the full suite and both typechecks on Node 22.13.0 (the SQLite floor), current Node 22, and Node 24, alongside Semgrep. The suite's `tests/build-offline.test.ts` performs each entry's single build and checks offline help and the unchanged price snapshot, so CI does not build separately. Node [22.13.0 unflagged node:sqlite](https://nodejs.org/en/blog/release/v22.13.0); earlier Node 22 releases need an experimental flag and are unsupported here.
 
+CI tooling outside the npm lockfile changes only through a reviewable diff: every action is pinned to a full commit SHA with its release in a trailing comment, Semgrep is installed at an exact version, and every workflow declares its token permissions. `tests/ci-pins.test.ts` enforces all three. To update an action, resolve the release's commit with `gh api repos/<owner>/<repo>/git/ref/tags/<tag>` (an annotated tag's `object.sha` resolves further through `git/tags/<sha>`), change the SHA and comment together, and land the bump as its own change; bump Semgrep the same way after `semgrep --test .semgrep/rules` passes on the new version. `getagentseal/firstlook` publishes no tags, so it is pinned to a reviewed `main` commit. Runner images (`ubuntu-latest`, `macos-latest`) and Semgrep's own Python dependencies are still resolved at run time.
+
 Price updates are an explicit maintainer action requiring network access:
 
 ```bash
