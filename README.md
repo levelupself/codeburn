@@ -444,6 +444,7 @@ src/
   cli.ts            Commander.js entry point
   dashboard.tsx     Ink TUI (React for terminals)
   parser.ts         JSONL reader, dedup, date filter, provider orchestration
+  session-files.ts  Claude transcript discovery shared by parser and optimize
   models.ts         LiteLLM pricing, cost calculation
   classifier.ts     13-category task classifier
   compare-stats.ts  Model comparison engine
@@ -456,7 +457,10 @@ src/
   config.ts         Config file management (~/.config/codeburn/)
   currency.ts       Currency conversion, exchange rates
   sqlite.ts         SQLite adapter (lazy-loads node:sqlite)
-  optimize.ts       Waste pattern detection engine
+  optimize.ts       Waste pattern detection engine and its public exports
+  optimize-scan.ts  Optimize transcript scanner
+  optimize-render.ts Optimize terminal report
+  optimize-types.ts Optimize finding and result types
   providers/
     types.ts        Provider interface definitions
     index.ts        Provider registry

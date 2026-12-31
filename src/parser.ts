@@ -1,6 +1,7 @@
-import { readdir, realpath, stat } from 'fs/promises'
-import { basename, join } from 'path'
+import { realpath, stat } from 'fs/promises'
+import { basename } from 'path'
 import { readSessionLines } from './fs-utils.js'
+import { collectJsonlFiles } from './session-files.js'
 import { calculateCost, getShortModelName } from './models.js'
 import { summarizeCallQuality, usagePricingStatus } from './data-quality.js'
 import { discoverAllSessions, getProvider } from './providers/index.js'
@@ -440,22 +441,6 @@ async function parseSessionFile(
   const launchCwd = entries.find(e => typeof e.cwd === 'string' && e.cwd)?.cwd
 
   return buildSessionSummary(sessionId, project, classified, mcpInventory, launchCwd)
-}
-
-async function collectJsonlFiles(dirPath: string): Promise<string[]> {
-  const files = await readdir(dirPath).catch(() => [])
-  const jsonlFiles = files.filter(f => f.endsWith('.jsonl')).map(f => join(dirPath, f))
-
-  for (const entry of files) {
-    if (entry.endsWith('.jsonl')) continue
-    const subagentsPath = join(dirPath, entry, 'subagents')
-    const subFiles = await readdir(subagentsPath).catch(() => [])
-    for (const sf of subFiles) {
-      if (sf.endsWith('.jsonl')) jsonlFiles.push(join(subagentsPath, sf))
-    }
-  }
-
-  return jsonlFiles
 }
 
 async function scanProjectDirs(dirs: Array<{ path: string; name: string }>, seenMsgIds: Set<string>, dateRange?: DateRange): Promise<ProjectSummary[]> {

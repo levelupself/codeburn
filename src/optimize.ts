@@ -1,26 +1,22 @@
 import chalk from 'chalk'
 import { createHash } from 'crypto'
-import { readdir, stat } from 'fs/promises'
+import { readdir } from 'fs/promises'
 import { existsSync, statSync } from 'fs'
 import { basename, join } from 'path'
 import { homedir } from 'os'
 
-import { readSessionLines, readSessionFileSync } from './fs-utils.js'
-import { discoverAllSessions } from './providers/index.js'
+import { readSessionFileSync } from './fs-utils.js'
 import type { DateRange, ProjectSummary } from './types.js'
 import { formatCost } from './currency.js'
 import { formatTokens } from './format.js'
+import { RECENT_WINDOW_MS, scanSessions, selectedClaudeProjects, type ApiCallMeta, type ToolCall } from './optimize-scan.js'
+import { renderOptimize } from './optimize-render.js'
+import type { HealthGrade, Impact, OptimizeResult, Trend, WasteFinding } from './optimize-types.js'
 
-// ============================================================================
-// Display constants
-// ============================================================================
-
-const ORANGE = '#FF8C42'
-const DIM = '#666666'
-const GOLD = '#FFD700'
-const CYAN = '#5BF5E0'
-const GREEN = '#5BF5A0'
-const RED = '#F55B5B'
+// Optimize's public entry points and detectors. Transcript scanning lives in optimize-scan.ts and
+// terminal rendering in optimize-render.ts; this module re-exports their public pieces.
+export type { HealthGrade, Impact, OptimizeResult, Trend, WasteAction, WasteFinding } from './optimize-types.js'
+export { scanJsonlFile, type ApiCallMeta, type ToolCall } from './optimize-scan.js'
 
 // ============================================================================
 // Token estimation constants
@@ -95,6 +91,9 @@ const GRADE_D_MIN = 30
 const URGENCY_IMPACT_WEIGHT = 0.7
 const URGENCY_TOKEN_WEIGHT = 0.3
 const URGENCY_TOKEN_NORMALIZE = 500_000
+const DEFAULT_TREND_PERIOD_DAYS = 30
+const DEFAULT_TREND_PERIOD_MS = DEFAULT_TREND_PERIOD_DAYS * 24 * 60 * 60 * 1000
+const IMPROVING_THRESHOLD = 0.5
 
 // ============================================================================
 // File system constants
@@ -116,255 +115,6 @@ const SHELL_PROFILES = ['.zshrc', '.bashrc', '.bash_profile', '.profile']
 const TOP_ITEMS_PREVIEW = 3
 const GHOST_NAMES_PREVIEW = 5
 const GHOST_CLEANUP_COMMANDS_LIMIT = 10
-
-// ============================================================================
-// Types
-// ============================================================================
-
-export type Impact = 'high' | 'medium' | 'low'
-export type HealthGrade = 'A' | 'B' | 'C' | 'D' | 'F'
-
-export type WasteAction =
-  | { type: 'paste'; label: string; text: string }
-  | { type: 'command'; label: string; text: string }
-  | { type: 'file-content'; label: string; path: string; content: string }
-
-export type Trend = 'active' | 'improving'
-
-export type WasteFinding = {
-  title: string
-  explanation: string
-  impact: Impact
-  tokensSaved: number
-  fix: WasteAction
-  trend?: Trend
-}
-
-export type OptimizeResult = {
-  findings: WasteFinding[]
-  costRate: number
-  healthScore: number
-  healthGrade: HealthGrade
-}
-
-export type ToolCall = {
-  name: string
-  input: Record<string, unknown>
-  sessionId: string
-  project: string
-  recent?: boolean
-}
-
-export type ApiCallMeta = {
-  cacheCreationTokens: number
-  version: string
-  recent?: boolean
-}
-
-/// Transcript-derived evidence from the selected Claude projects only, plus the
-/// invocation evidence that global ~/.claude setup checks read from every Claude
-/// transcript in range ("never invoked in this period" must not depend on the selection).
-type ScanData = {
-  toolCalls: ToolCall[]
-  projectCwds: Set<string>
-  apiCalls: ApiCallMeta[]
-  setupToolCalls: ToolCall[]
-  setupUserMessages: string[]
-}
-
-// ============================================================================
-// JSONL scanner
-// ============================================================================
-
-const FILE_READ_CONCURRENCY = 16
-const RESULT_CACHE_TTL_MS = 60_000
-const RECENT_WINDOW_HOURS = 48
-const RECENT_WINDOW_MS = RECENT_WINDOW_HOURS * 60 * 60 * 1000
-const DEFAULT_TREND_PERIOD_DAYS = 30
-const DEFAULT_TREND_PERIOD_MS = DEFAULT_TREND_PERIOD_DAYS * 24 * 60 * 60 * 1000
-const IMPROVING_THRESHOLD = 0.5
-
-async function collectJsonlFiles(dirPath: string): Promise<string[]> {
-  const files = await readdir(dirPath).catch(() => [])
-  const result = files.filter(f => f.endsWith('.jsonl')).map(f => join(dirPath, f))
-  for (const entry of files) {
-    if (entry.endsWith('.jsonl')) continue
-    const subPath = join(dirPath, entry, 'subagents')
-    const subFiles = await readdir(subPath).catch(() => [])
-    for (const sf of subFiles) {
-      if (sf.endsWith('.jsonl')) result.push(join(subPath, sf))
-    }
-  }
-  return result
-}
-
-async function isFileStaleForRange(filePath: string, range: DateRange | undefined): Promise<boolean> {
-  if (!range) return false
-  try {
-    const s = await stat(filePath)
-    return s.mtimeMs < range.start.getTime()
-  } catch { return false }
-}
-
-async function runWithConcurrency<T>(
-  items: T[],
-  limit: number,
-  worker: (item: T) => Promise<void>,
-): Promise<void> {
-  let idx = 0
-  async function next(): Promise<void> {
-    while (idx < items.length) {
-      const current = idx++
-      await worker(items[current])
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => next()))
-}
-
-type ScanFileResult = {
-  calls: ToolCall[]
-  cwds: string[]
-  apiCalls: ApiCallMeta[]
-  userMessages: string[]
-}
-
-function inRange(timestamp: string | undefined, range: DateRange | undefined): boolean {
-  if (!range) return true
-  if (!timestamp) return false
-  const ts = new Date(timestamp)
-  return ts >= range.start && ts <= range.end
-}
-
-function isRecent(timestamp: string | undefined, cutoff: number): boolean {
-  if (!timestamp) return false
-  return new Date(timestamp).getTime() >= cutoff
-}
-
-export async function scanJsonlFile(
-  filePath: string,
-  project: string,
-  dateRange: DateRange | undefined,
-  recentCutoffMs = Date.now() - RECENT_WINDOW_MS,
-): Promise<ScanFileResult> {
-  const calls: ToolCall[] = []
-  const cwds: string[] = []
-  const apiCalls: ApiCallMeta[] = []
-  const userMessages: string[] = []
-  const sessionId = basename(filePath, '.jsonl')
-  let lastVersion = ''
-
-  for await (const line of readSessionLines(filePath)) {
-    if (!line.trim()) continue
-    let entry: Record<string, unknown>
-    try { entry = JSON.parse(line) } catch { continue }
-
-    if (entry.version && typeof entry.version === 'string') lastVersion = entry.version
-
-    const ts = typeof entry.timestamp === 'string' ? entry.timestamp : undefined
-    const withinRange = inRange(ts, dateRange)
-    const recent = isRecent(ts, recentCutoffMs)
-
-    if (entry.cwd && typeof entry.cwd === 'string' && withinRange) cwds.push(entry.cwd)
-
-    if (entry.type === 'user') {
-      if (!withinRange) continue
-      const msg = entry.message as Record<string, unknown> | undefined
-      const msgContent = msg?.content
-      if (typeof msgContent === 'string') {
-        userMessages.push(msgContent)
-      } else if (Array.isArray(msgContent)) {
-        for (const block of msgContent) {
-          if (block && typeof block === 'object' && block.type === 'text' && typeof block.text === 'string') {
-            userMessages.push(block.text)
-          }
-        }
-      }
-      continue
-    }
-
-    if (entry.type !== 'assistant') continue
-    if (!withinRange) continue
-
-    const msg = entry.message as Record<string, unknown> | undefined
-    const usage = msg?.usage as Record<string, unknown> | undefined
-    if (usage) {
-      const cacheCreate = (usage.cache_creation_input_tokens as number) ?? 0
-      if (cacheCreate > 0) apiCalls.push({ cacheCreationTokens: cacheCreate, version: lastVersion, recent })
-    }
-
-    const blocks = msg?.content
-    if (!Array.isArray(blocks)) continue
-
-    for (const block of blocks) {
-      if (block.type !== 'tool_use') continue
-      calls.push({
-        name: block.name as string,
-        input: (block.input as Record<string, unknown>) ?? {},
-        sessionId,
-        project,
-        recent,
-      })
-    }
-  }
-
-  return { calls, cwds, apiCalls, userMessages }
-}
-
-/// Calls the global setup checks consult: agent/skill invocations and MCP server use.
-function isSetupEvidenceCall(call: ToolCall): boolean {
-  return call.name === 'Agent' || call.name === 'Task' || call.name === 'Skill' || call.name.startsWith('mcp__')
-}
-
-/// Claude project directories the selection actually contains Claude usage for. A
-/// project name alone is not enough: providers merge into one project by name, so a
-/// provider-filtered selection can carry a Claude project's name with no Claude sessions.
-function selectedClaudeProjects(projects: ProjectSummary[]): Set<string> {
-  const selected = new Set<string>()
-  for (const project of projects) {
-    for (const session of project.sessions) {
-      if (session.turns.some(turn => turn.assistantCalls.some(call => call.provider === 'claude'))) {
-        selected.add(session.project)
-      }
-    }
-  }
-  return selected
-}
-
-async function scanSessions(selectedProjects: Set<string>, dateRange?: DateRange): Promise<ScanData> {
-  const sources = await discoverAllSessions('claude')
-  const allCalls: ToolCall[] = []
-  const allCwds = new Set<string>()
-  const allApiCalls: ApiCallMeta[] = []
-  const setupCalls: ToolCall[] = []
-  const setupUserMessages: string[] = []
-
-  const tasks: Array<{ file: string; project: string; selected: boolean }> = []
-  for (const source of sources) {
-    const files = await collectJsonlFiles(source.path)
-    for (const file of files) {
-      if (await isFileStaleForRange(file, dateRange)) continue
-      tasks.push({ file, project: source.project, selected: selectedProjects.has(source.project) })
-    }
-  }
-
-  await runWithConcurrency(tasks, FILE_READ_CONCURRENCY, async ({ file, project, selected }) => {
-    const { calls, cwds, apiCalls, userMessages } = await scanJsonlFile(file, project, dateRange)
-    for (const call of calls) if (isSetupEvidenceCall(call)) setupCalls.push(call)
-    setupUserMessages.push(...userMessages)
-    if (!selected) return
-    allCalls.push(...calls)
-    for (const cwd of cwds) allCwds.add(cwd)
-    allApiCalls.push(...apiCalls)
-  })
-
-  return {
-    toolCalls: allCalls,
-    projectCwds: allCwds,
-    apiCalls: allApiCalls,
-    setupToolCalls: setupCalls,
-    setupUserMessages,
-  }
-}
 
 // ============================================================================
 // Shared helpers
@@ -1401,6 +1151,7 @@ function computeInputCostRate(projects: ProjectSummary[]): number {
 // ============================================================================
 
 type CacheEntry = { data: OptimizeResult; ts: number }
+const RESULT_CACHE_TTL_MS = 60_000
 const MAX_RESULT_CACHE_ENTRIES = 16
 const resultCache = new Map<string, CacheEntry>()
 
@@ -1487,120 +1238,6 @@ export async function scanAndDetect(
   const result: OptimizeResult = { findings, costRate, healthScore: score, healthGrade: grade }
   resultCachePut(key, result)
   return result
-}
-
-// ============================================================================
-// CLI rendering
-// ============================================================================
-
-const PANEL_WIDTH = 62
-const SEP = '\u2500'
-const IMPACT_COLORS: Record<Impact, string> = { high: RED, medium: ORANGE, low: DIM }
-const GRADE_COLORS: Record<HealthGrade, string> = { A: GREEN, B: GREEN, C: GOLD, D: ORANGE, F: RED }
-
-function wrap(text: string, width: number, indent: string): string {
-  const words = text.split(' ')
-  const lines: string[] = []
-  let current = ''
-  for (const word of words) {
-    if (current && current.length + word.length + 1 > width) {
-      lines.push(indent + current)
-      current = word
-    } else {
-      current = current ? current + ' ' + word : word
-    }
-  }
-  if (current) lines.push(indent + current)
-  return lines.join('\n')
-}
-
-function renderFinding(n: number, f: WasteFinding, costRate: number): string[] {
-  const lines: string[] = []
-  const costSaved = f.tokensSaved * costRate
-  const impactLabel = f.impact.charAt(0).toUpperCase() + f.impact.slice(1)
-  const trendBadge = f.trend === 'improving' ? ' improving \u2193 ' : ''
-  const savings = `~${formatTokens(f.tokensSaved)} tokens (~${formatCost(costSaved)})`
-  const titlePad = PANEL_WIDTH - f.title.length - impactLabel.length - trendBadge.length - 8
-  const pad = titlePad > 0 ? ' ' + SEP.repeat(titlePad) + ' ' : '  '
-
-  lines.push(chalk.hex(DIM)(`  ${SEP}${SEP}${SEP} `) +
-    chalk.bold(`${n}. ${f.title}`) +
-    chalk.hex(DIM)(pad) +
-    chalk.hex(IMPACT_COLORS[f.impact])(impactLabel) +
-    (trendBadge ? chalk.hex(GREEN)(trendBadge) : '') +
-    chalk.hex(DIM)(` ${SEP}${SEP}${SEP}`))
-  lines.push('')
-  lines.push(wrap(f.explanation, PANEL_WIDTH - 4, '  '))
-  lines.push('')
-  lines.push(chalk.hex(GOLD)(`  Potential savings: ${savings}`))
-  lines.push('')
-
-  const a = f.fix
-  if (a.type === 'file-content') {
-    lines.push(chalk.hex(DIM)(`  ${a.label}`))
-    for (const line of a.content.split('\n')) lines.push(chalk.hex(CYAN)(`    ${line}`))
-  } else if (a.type === 'command') {
-    lines.push(chalk.hex(DIM)(`  ${a.label}`))
-    for (const line of a.text.split('\n')) lines.push(chalk.hex(CYAN)(`    ${line}`))
-  } else {
-    lines.push(chalk.hex(DIM)(`  ${a.label}`))
-    lines.push(chalk.hex(CYAN)(`    ${a.text}`))
-  }
-  lines.push('')
-  return lines
-}
-
-function renderOptimize(
-  findings: WasteFinding[],
-  costRate: number,
-  periodLabel: string,
-  periodCost: number,
-  sessionCount: number,
-  callCount: number,
-  healthScore: number,
-  healthGrade: HealthGrade,
-): string {
-  const lines: string[] = []
-  lines.push('')
-  lines.push(`  ${chalk.bold.hex(ORANGE)('CodeBurn config health')}${chalk.dim('  ' + periodLabel)}`)
-  lines.push(chalk.hex(DIM)('  ' + SEP.repeat(PANEL_WIDTH)))
-
-  const issueSuffix = findings.length > 0 ? `, ${findings.length} issue${findings.length > 1 ? 's' : ''}` : ''
-  lines.push('  ' + [
-    `${sessionCount} sessions`,
-    `${callCount.toLocaleString()} calls`,
-    chalk.hex(GOLD)(formatCost(periodCost)),
-    `Health: ${chalk.bold.hex(GRADE_COLORS[healthGrade])(healthGrade)}${chalk.dim(` (${healthScore}/100${issueSuffix})`)}`,
-  ].join(chalk.hex(DIM)('   ')))
-  lines.push('')
-
-  if (findings.length === 0) {
-    lines.push(chalk.hex(GREEN)('  Nothing to fix. Your setup is lean.'))
-    lines.push('')
-    lines.push(chalk.dim('  CodeBurn optimize scans your Claude Code sessions and config for'))
-    lines.push(chalk.dim('  token waste: junk directory reads, duplicate file reads, unused'))
-    lines.push(chalk.dim('  agents/skills/MCP servers, bloated CLAUDE.md, and more.'))
-    lines.push('')
-    return lines.join('\n')
-  }
-
-  const totalTokens = findings.reduce((s, f) => s + f.tokensSaved, 0)
-  const totalCost = totalTokens * costRate
-  const pctRaw = periodCost > 0 ? (totalCost / periodCost) * 100 : 0
-  const pct = pctRaw >= 1 ? pctRaw.toFixed(0) : pctRaw.toFixed(1)
-
-  const costText = costRate > 0 ? ` (~${formatCost(totalCost)}, ~${pct}% of spend)` : ''
-  lines.push(chalk.hex(GREEN)(`  Potential savings: ~${formatTokens(totalTokens)} tokens${costText}`))
-  lines.push('')
-
-  for (let i = 0; i < findings.length; i++) {
-    lines.push(...renderFinding(i + 1, findings[i], costRate))
-  }
-
-  lines.push(chalk.hex(DIM)('  ' + SEP.repeat(PANEL_WIDTH)))
-  lines.push(chalk.dim('  Estimates only.'))
-  lines.push('')
-  return lines.join('\n')
 }
 
 export async function runOptimize(
