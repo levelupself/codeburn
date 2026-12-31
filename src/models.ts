@@ -13,12 +13,13 @@ export type ModelCosts = {
   fastMultiplier: number
 }
 
+// Fields are unknown until validated: the feed and the cache file are both outside our control.
 type LiteLLMEntry = {
-  input_cost_per_token?: number
-  output_cost_per_token?: number
-  cache_creation_input_token_cost?: number
-  cache_read_input_token_cost?: number
-  provider_specific_entry?: { fast?: number }
+  input_cost_per_token?: unknown
+  output_cost_per_token?: unknown
+  cache_creation_input_token_cost?: unknown
+  cache_read_input_token_cost?: unknown
+  provider_specific_entry?: { fast?: unknown } | null
 }
 
 type SnapshotEntry = [number, number, number | null, number | null]
@@ -26,6 +27,9 @@ type SnapshotEntry = [number, number, number | null, number | null]
 const LITELLM_URL = 'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json'
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const WEB_SEARCH_COST = 0.01
+// Bounds the whole refresh, body included, so an unreachable or stalled network delays a
+// command by at most this long before it falls back to the bundled snapshot.
+export const PRICING_FETCH_TIMEOUT_MS = 10_000
 
 const FAST_MULTIPLIERS: Record<string, number> = {
   'claude-opus-4-7': 6,
@@ -103,22 +107,46 @@ function getCachePath(): string {
   return join(getCacheDir(), 'litellm-pricing.json')
 }
 
-function parseLiteLLMEntry(entry: LiteLLMEntry): ModelCosts | null {
-  if (entry.input_cost_per_token === undefined || entry.output_cost_per_token === undefined) return null
-  return {
-    inputCostPerToken: entry.input_cost_per_token,
+// Free (zero) rates are legitimate; anything that is not a finite, non-negative number
+// would turn every downstream total into NaN, Infinity, a negative, or a silent $0.
+function isRate(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
+/// The one gate every runtime-loaded rate record passes, fetched or cached. A zero fast
+/// multiplier is rejected because it would price fast-mode calls as free.
+function isModelCosts(value: unknown): value is ModelCosts {
+  if (typeof value !== 'object' || value === null) return false
+  const costs = value as Record<string, unknown>
+  return isRate(costs.inputCostPerToken) && isRate(costs.outputCostPerToken)
+    && isRate(costs.cacheWriteCostPerToken) && isRate(costs.cacheReadCostPerToken)
+    && isRate(costs.webSearchCostPerRequest)
+    && isRate(costs.fastMultiplier) && costs.fastMultiplier > 0
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function parseLiteLLMEntry(raw: unknown): ModelCosts | null {
+  if (!isPlainObject(raw)) return null
+  const entry = raw as LiteLLMEntry
+  const input = entry.input_cost_per_token
+  if (!isRate(input)) return null
+  // A null cache rate means "not published", as in the bundled snapshot, so it is derived.
+  const costs = {
+    inputCostPerToken: input,
     outputCostPerToken: entry.output_cost_per_token,
-    cacheWriteCostPerToken: entry.cache_creation_input_token_cost ?? entry.input_cost_per_token * 1.25,
-    cacheReadCostPerToken: entry.cache_read_input_token_cost ?? entry.input_cost_per_token * 0.1,
+    cacheWriteCostPerToken: entry.cache_creation_input_token_cost ?? input * 1.25,
+    cacheReadCostPerToken: entry.cache_read_input_token_cost ?? input * 0.1,
     webSearchCostPerRequest: WEB_SEARCH_COST,
     fastMultiplier: entry.provider_specific_entry?.fast ?? 1,
   }
+  return isModelCosts(costs) ? costs : null
 }
 
-async function fetchAndCachePricing(): Promise<Map<string, ModelCosts>> {
-  const response = await fetch(LITELLM_URL)
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
-  const data = await response.json() as Record<string, LiteLLMEntry>
+function parseLiteLLMTable(data: unknown): Map<string, ModelCosts> {
+  if (!isPlainObject(data)) throw new Error('price table is not an object')
   const pricing = new Map<string, ModelCosts>()
 
   for (const [name, entry] of Object.entries(data)) {
@@ -132,21 +160,57 @@ async function fetchAndCachePricing(): Promise<Map<string, ModelCosts>> {
     if (stripped !== name && !pricing.has(stripped)) pricing.set(stripped, costs)
   }
 
+  // Replacing the snapshot with an empty table would leave every model unpriced.
+  if (pricing.size === 0) throw new Error('price table has no usable prices')
+  return pricing
+}
+
+async function fetchLivePricing(): Promise<Map<string, ModelCosts>> {
+  const controller = new AbortController()
+  const timer = setTimeout(
+    () => controller.abort(new Error(`timed out after ${PRICING_FETCH_TIMEOUT_MS} ms`)),
+    PRICING_FETCH_TIMEOUT_MS,
+  )
+  try {
+    const response = await fetch(LITELLM_URL, { signal: controller.signal })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return parseLiteLLMTable(await response.json())
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function persistPricing(pricing: Map<string, ModelCosts>): Promise<void> {
   await mkdir(getCacheDir(), { recursive: true })
   await writeFile(getCachePath(), JSON.stringify({
     timestamp: Date.now(),
     data: Object.fromEntries(pricing),
   }))
+}
 
+// The cache is ours, so anything short of a complete, fresh, valid table means it was
+// truncated or edited; refetch rather than trust part of it. A future timestamp would
+// otherwise keep a table "fresh" indefinitely.
+function parseCachedPricing(cached: unknown, now: number): Map<string, ModelCosts> | null {
+  if (!isPlainObject(cached)) return null
+  const { timestamp, data } = cached
+  if (typeof timestamp !== 'number' || !Number.isFinite(timestamp)) return null
+  if (timestamp > now || now - timestamp > CACHE_TTL_MS) return null
+  if (!isPlainObject(data)) return null
+  const entries = Object.entries(data)
+  if (entries.length === 0) return null
+  const pricing = new Map<string, ModelCosts>()
+  for (const [name, costs] of entries) {
+    if (!isModelCosts(costs)) return null
+    pricing.set(name, costs)
+  }
   return pricing
 }
 
 async function loadCachedPricing(): Promise<Map<string, ModelCosts> | null> {
   try {
     const raw = await readFile(getCachePath(), 'utf-8')
-    const cached = JSON.parse(raw) as { timestamp: number; data: Record<string, ModelCosts> }
-    if (Date.now() - cached.timestamp > CACHE_TTL_MS) return null
-    return new Map(Object.entries(cached.data))
+    return parseCachedPricing(JSON.parse(raw), Date.now())
   } catch {
     return null
   }
@@ -170,17 +234,34 @@ async function loadPricingOnce(): Promise<void> {
     return
   }
 
+  let live: Map<string, ModelCosts>
   try {
-    setPricingCache(await fetchAndCachePricing())
-    pricingSource = 'live'
+    live = await fetchLivePricing()
   } catch (err) {
     // The bundled snapshot is already loaded, so pricing still works -- but it is
     // frozen at its last maintainer refresh and may lack newer models. Record why we
     // fell back so the CLI can say so instead of quietly reporting stale (or zero)
     // costs. Silently swallowing this is how "$0.00 for 546 calls" used to happen.
     pricingIsStale = true
-    pricingStaleReason = err instanceof Error ? err.message : String(err)
+    pricingStaleReason = errorMessage(err)
+    return
   }
+  setPricingCache(live)
+  pricingSource = 'live'
+
+  // Persisting is best effort: the fetched rates are valid and stay in use either way;
+  // an unwritable cache only means the next run fetches again.
+  try {
+    await persistPricing(live)
+  } catch (err) {
+    if (process.env.CODEBURN_VERBOSE === '1') {
+      process.stderr.write(`codeburn: could not cache model prices (${errorMessage(err)}); using live prices for this run\n`)
+    }
+  }
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
 }
 
 /// True when the live LiteLLM fetch failed and we are serving the bundled snapshot.

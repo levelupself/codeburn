@@ -51,6 +51,19 @@ fingerprint assertions as `tests/cli-codex-repricing.test.ts`. Cursor cache atom
 writes and `CODEBURN_CACHE_DIR` support are additional follow-up work; neither is
 changed here.
 
+## Price table loading
+
+`loadPricing` in `src/models.ts` uses a fresh cached table, otherwise fetches LiteLLM
+within `PRICING_FETCH_TIMEOUT_MS` (10 s, response body included), otherwise keeps the
+bundled snapshot and records the fallback reason. Every fetched or cached rate record
+passes one validator: finite, non-negative rates (zero is a valid free rate) and a
+positive fast multiplier. Invalid fetched entries are dropped; a fetched table with no
+usable entries is a refresh failure. A cache whose timestamp is non-finite, in the
+future, or expired, whose data is empty, or which holds any invalid entry is ignored
+and refetched. The live table is applied before it is persisted, so a cache write
+failure keeps `source: live` and is reported only under `--verbose`. Regressions are in
+`tests/pricing-load.test.ts`.
+
 ## Report quality and provider coverage
 
 `report --format json` adds `pricing` (price-table `source`: `live`, `cache`, or
