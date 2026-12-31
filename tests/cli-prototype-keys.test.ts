@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawn, spawnSync } from 'node:child_process'
@@ -96,6 +96,48 @@ describe('prototype-named keys through the CLI', { timeout: 60_000 }, () => {
       expect(models.map((m: { name: string }) => m.name).sort()).toEqual([...HOSTILE].sort())
       for (const model of models) expect(model).toMatchObject({ calls: 1, cost: 0 })
     }
+  })
+
+  it('rebuilds version-5 historical aggregates and preserves their backup', async () => {
+    const timestamp = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString()
+    const date = timestamp.slice(0, 10)
+    for (const name of HOSTILE) {
+      const path = join(home, '.claude/projects', name, `${name}.jsonl`)
+      const rows = (await readFile(path, 'utf8')).trim().split('\n')
+        .map(line => ({ ...JSON.parse(line), timestamp }))
+      await writeFile(path, rows.map(row => JSON.stringify(row)).join('\n') + '\n')
+    }
+    const args = ['status', '--format', 'menubar-json', '--no-optimize', '--period', 'all']
+    const baseline = JSON.parse(cli(args))
+    const cachePath = join(home, 'cache/daily-cache.json')
+    const legacy = JSON.parse(await readFile(cachePath, 'utf8'))
+    legacy.version = 5
+    for (const day of legacy.days) {
+      for (const name of HOSTILE) delete day.models[name]
+    }
+    await writeFile(cachePath, JSON.stringify(legacy))
+
+    for (let pass = 0; pass < 2; pass++) {
+      const payload = JSON.parse(cli(args))
+      expect(payload.current.calls).toBe(HOSTILE.length * 2)
+      expect(payload.current.cost).toBeGreaterThan(0)
+      expect(payload.current.cost).toBe(baseline.current.cost)
+      const historical = payload.history.daily.find((day: { date: string }) => day.date === date)
+      expect(historical.calls).toBe(HOSTILE.length * 2)
+      for (const models of [payload.current.topModels, historical.topModels]) {
+        expect(models.map((model: { name: string }) => model.name).sort()).toEqual([...HOSTILE, PRICED].sort())
+        for (const name of HOSTILE) {
+          expect(models.find((model: { name: string }) => model.name === name)).toMatchObject({ calls: 1, cost: 0 })
+        }
+      }
+      const rebuilt = JSON.parse(await readFile(cachePath, 'utf8'))
+      expect(rebuilt.version).toBe(6)
+      expect(rebuilt.pricingContext).toBe(legacy.pricingContext)
+      for (const name of HOSTILE) {
+        expect(rebuilt.days.find((day: { date: string }) => day.date === date).models[name]).toMatchObject({ calls: 1, cost: 0 })
+      }
+    }
+    expect(JSON.parse(await readFile(`${cachePath}.v5.bak`, 'utf8'))).toEqual(legacy)
   })
 
   it('renders hostile names in the dashboard without inherited values', async () => {

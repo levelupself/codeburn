@@ -9,8 +9,8 @@ import type { DateRange, ProjectSummary } from './types.js'
 // Schema/charging-semantics changes still require a version floor bump. Rate and
 // alias changes are handled separately by pricingContext during hydration; legacy
 // aggregates without that context are also rebuilt. See docs/cache-pricing.md.
-export const DAILY_CACHE_VERSION = 5
-const MIN_SUPPORTED_VERSION = 5
+export const DAILY_CACHE_VERSION = 6
+const MIN_SUPPORTED_VERSION = 6
 const DAILY_CACHE_FILENAME = 'daily-cache.json'
 
 export type DailyEntry = {
