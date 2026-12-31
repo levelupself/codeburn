@@ -23,7 +23,7 @@ import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const { version } = require('../package.json')
-import { loadCurrency, getCurrency, isValidCurrencyCode } from './currency.js'
+import { loadCurrency, getCurrency, getCurrencyFallback, isValidCurrencyCode } from './currency.js'
 
 async function hydrateCache() {
   // Hydration persists per-day costs, so it has to run against the live price table --
@@ -127,7 +127,8 @@ program.hook('preAction', async (thisCommand) => {
 /// stdout, and fires post-action so it cannot scribble over the Ink dashboard.
 program.hook('postAction', () => {
   const unpriced = getUnpricedModels()
-  if (unpriced.length === 0 && !isPricingStale()) return
+  const currencyFallback = getCurrencyFallback()
+  if (unpriced.length === 0 && !isPricingStale() && !currencyFallback) return
 
   const lines: string[] = []
   if (unpriced.length > 0) {
@@ -144,6 +145,13 @@ program.hook('postAction', () => {
     lines.push(
       `warning: could not refresh model prices (${getPricingStaleReason()}); ` +
       `using the snapshot bundled at publish time, which will not know newer models.`,
+    )
+  }
+  if (currencyFallback) {
+    const { requested, reason } = currencyFallback
+    lines.push(
+      `warning: could not get a USD to ${requested} exchange rate (${reason}); ` +
+      `costs are shown in USD, not ${requested}. The ${requested} setting is kept and applies once a rate is available.`,
     )
   }
 
@@ -649,7 +657,12 @@ program
 
     if (!code) {
       const { code: activeCode, rate, symbol } = getCurrency()
-      if (activeCode === 'USD' && rate === 1) {
+      const fallback = getCurrencyFallback()
+      if (fallback) {
+        console.log(`\n  Currency: ${fallback.requested}`)
+        console.log(`  Rate: unavailable; costs are shown in USD until a rate can be fetched`)
+        console.log(`  Config: ${getConfigFilePath()}\n`)
+      } else if (activeCode === 'USD' && rate === 1) {
         console.log('\n  Currency: USD (default)')
         console.log(`  Config: ${getConfigFilePath()}\n`)
       } else {
@@ -679,8 +692,12 @@ program
     const { rate, symbol } = getCurrency()
 
     console.log(`\n  Currency set to ${upperCode}.`)
-    console.log(`  Symbol: ${symbol}`)
-    console.log(`  Rate: 1 USD = ${rate} ${upperCode}`)
+    if (getCurrencyFallback()) {
+      console.log(`  Rate: unavailable; costs are shown in USD until a rate can be fetched`)
+    } else {
+      console.log(`  Symbol: ${symbol}`)
+      console.log(`  Rate: 1 USD = ${rate} ${upperCode}`)
+    }
     console.log(`  Config saved to ${getConfigFilePath()}\n`)
   })
 

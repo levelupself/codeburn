@@ -10,12 +10,20 @@ type CurrencyState = {
   symbol: string
 }
 
+/// Set when a non-USD currency is configured but no valid rate could be obtained. Costs are
+/// then shown in USD, correctly labelled, instead of as a fabricated 1:1 "conversion".
+export type CurrencyFallback = {
+  requested: string
+  reason: string
+}
+
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const FRANKFURTER_URL = 'https://api.frankfurter.app/latest?from=USD&to='
 // Defensive bounds on any fetched FX rate. Outside this band the rate is either a parser bug
 // or a tampered Frankfurter response, and we refuse to multiply it into displayed costs.
 const MIN_VALID_FX_RATE = 0.0001
 const MAX_VALID_FX_RATE = 1_000_000
+export const FX_FETCH_TIMEOUT_MS = 5_000
 
 function isValidRate(value: unknown): value is number {
   return typeof value === 'number'
@@ -27,6 +35,8 @@ function isValidRate(value: unknown): value is number {
 let active: CurrencyState = { code: 'USD', rate: 1, symbol: '$' }
 
 const USD: CurrencyState = { code: 'USD', rate: 1, symbol: '$' }
+
+let fallback: CurrencyFallback | null = null
 
 // Intl.NumberFormat throws on invalid ISO 4217 codes, so we use it as a validator
 export function isValidCurrencyCode(code: string): boolean {
@@ -63,12 +73,21 @@ function getRateCachePath(): string {
 }
 
 async function fetchRate(code: string): Promise<number> {
-  const response = await fetch(`${FRANKFURTER_URL}${code}`)
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
-  const data = await response.json() as { rates?: Record<string, unknown> }
-  const rate = data.rates?.[code]
-  if (!isValidRate(rate)) throw new Error(`Invalid rate returned for ${code}`)
-  return rate
+  const controller = new AbortController()
+  const timer = setTimeout(
+    () => controller.abort(new Error(`timed out after ${FX_FETCH_TIMEOUT_MS} ms`)),
+    FX_FETCH_TIMEOUT_MS,
+  )
+  try {
+    const response = await fetch(`${FRANKFURTER_URL}${code}`, { signal: controller.signal })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const data = await response.json() as { rates?: Record<string, unknown> }
+    const rate = data.rates?.[code]
+    if (!isValidRate(rate)) throw new Error(`invalid rate returned for ${code}`)
+    return rate
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 async function loadCachedRate(code: string): Promise<number | null> {
@@ -92,44 +111,63 @@ async function cacheRate(code: string, rate: number): Promise<void> {
   await writeFile(getRateCachePath(), JSON.stringify({ timestamp: Date.now(), code, rate }))
 }
 
-async function getExchangeRate(code: string): Promise<number> {
-  if (code === 'USD') return 1
+type RateResult = { ok: true; rate: number } | { ok: false; reason: string }
+
+async function getExchangeRate(code: string): Promise<RateResult> {
+  if (code === 'USD') return { ok: true, rate: 1 }
 
   const cached = await loadCachedRate(code)
-  if (cached) return cached
+  if (cached !== null) return { ok: true, rate: cached }
 
+  let rate: number
   try {
-    const rate = await fetchRate(code)
-    await cacheRate(code, rate)
-    return rate
-  } catch {
-    return 1
+    rate = await fetchRate(code)
+  } catch (err) {
+    return { ok: false, reason: err instanceof Error ? err.message : String(err) }
+  }
+  // Persisting is best effort: a valid rate is still used when the cache is unwritable.
+  await cacheRate(code, rate).catch(() => {})
+  return { ok: true, rate }
+}
+
+async function applyCurrency(code: string, symbol: string | undefined): Promise<void> {
+  if (code === 'USD') {
+    active = symbol ? { ...USD, symbol } : USD
+    fallback = null
+    return
+  }
+  const result = await getExchangeRate(code)
+  if (result.ok) {
+    active = { code, rate: result.rate, symbol: symbol ?? resolveSymbol(code) }
+    fallback = null
+  } else {
+    active = USD
+    fallback = { requested: code, reason: result.reason }
   }
 }
 
+/// Applies the configured currency. When its rate is unavailable the saved preference is
+/// left as is and costs are shown in USD; see getCurrencyFallback().
 export async function loadCurrency(): Promise<void> {
   const config = await readConfig()
-  if (!config.currency) return
-
-  const code = config.currency.code.toUpperCase()
-  const rate = await getExchangeRate(code)
-  const symbol = config.currency.symbol ?? resolveSymbol(code)
-
-  active = { code, rate, symbol }
+  if (!config.currency) {
+    active = USD
+    fallback = null
+    return
+  }
+  await applyCurrency(config.currency.code.toUpperCase(), config.currency.symbol)
 }
 
 export function getCurrency(): CurrencyState {
   return active
 }
 
+export function getCurrencyFallback(): CurrencyFallback | null {
+  return fallback
+}
+
 export async function switchCurrency(code: string): Promise<void> {
-  if (code === 'USD') {
-    active = USD
-    return
-  }
-  const rate = await getExchangeRate(code)
-  const symbol = resolveSymbol(code)
-  active = { code, rate, symbol }
+  await applyCurrency(code, undefined)
 }
 
 export function getCostColumnHeader(): string {
