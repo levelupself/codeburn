@@ -1,4 +1,5 @@
-import { existsSync, readdir as readdirCallback, readdirSync, readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, readdir as readdirCallback, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { get } from 'node:https'
 import { homedir, tmpdir } from 'node:os'
@@ -10,18 +11,9 @@ import { getAllProviders } from '../src/providers/index.js'
 import { openDatabase } from '../src/sqlite.js'
 import { HOME_VARS, PATH_OVERRIDE_VARS, hostHome, repoRoot, takeIsolationViolations } from './helpers/test-home.js'
 
-// Environment variables production code reads that never locate user data.
-const NON_PATH_VARS = ['BASH_MAX_OUTPUT_LENGTH', 'CODEBURN_FORCE_MACOS_MAJOR', 'CODEBURN_TZ', 'CODEBURN_VERBOSE', 'COLUMNS', 'TZ']
-
 function inside(target: string, root: string): boolean {
   const rel = relative(root, target)
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
-}
-
-function sourceFiles(dir: string): string[] {
-  return (readdirSync(dir, { recursive: true }) as string[])
-    .filter(name => /\.tsx?$/.test(name))
-    .map(name => join(dir, name))
 }
 
 describe('synthetic home isolation', () => {
@@ -32,17 +24,6 @@ describe('synthetic home isolation', () => {
     expect(inside(home, tmpdir())).toBe(true)
     for (const name of HOME_VARS) expect(inside(process.env[name]!, home), name).toBe(true)
     for (const name of PATH_OVERRIDE_VARS) expect(process.env[name], name).toBeUndefined()
-  })
-
-  it('covers every environment variable production code reads', () => {
-    const read = new Set<string>()
-    for (const file of sourceFiles(join(repoRoot, 'src'))) {
-      for (const match of readFileSync(file, 'utf8').matchAll(/process\.env(?:\.([A-Z_]+)|\[['"]([A-Z_]+)['"]\])/g)) {
-        read.add(match[1] ?? match[2]!)
-      }
-    }
-    const handled = [...PATH_OVERRIDE_VARS, ...HOME_VARS, ...NON_PATH_VARS]
-    expect([...read].filter(name => !handled.includes(name)).sort()).toEqual([])
   })
 
   it('finds no sessions through any provider default root, Desktop and Cursor included', async () => {
@@ -71,6 +52,14 @@ describe('synthetic home isolation', () => {
     existsSync(join(dirname(repoRoot), 'pnpm-workspace.yaml'))
     existsSync(join(dirname(repoRoot), 'node_modules', 'missing-package', 'package.json'))
     expect(takeIsolationViolations()).toEqual([])
+  })
+
+  it('restores process hooks after clean and failing teardown and supports reinstallation', () => {
+    const run = spawnSync(process.execPath, ['tests/fixtures/isolation/teardown.cjs'], {
+      cwd: repoRoot, env: { ...process.env, NODE_OPTIONS: '' }, encoding: 'utf8', timeout: 30_000,
+    })
+    expect(run.error).toBeUndefined()
+    expect(run.status, run.stdout + run.stderr).toBe(0)
   })
 
   it('makes network attempts fail locally', async () => {

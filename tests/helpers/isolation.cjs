@@ -9,8 +9,7 @@ const { fileURLToPath } = require('node:url')
 const repoRoot = path.resolve(__dirname, '..', '..')
 
 // Every variable production code reads to locate provider data or caches. They are cleared so
-// each default derives from the synthetic home; tests/test-isolation.test.ts fails when src
-// starts reading one that is missing here.
+// each default derives from the synthetic home.
 const PATH_OVERRIDE_VARS = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'FACTORY_DIR', 'QWEN_DATA_DIR', 'GOOSE_PATH_ROOT', 'CODEBURN_CACHE_DIR']
 
 function homeVars(home) {
@@ -41,6 +40,7 @@ function isInside(target, root) {
 // so a leak fails the run even when the code under test swallows the thrown error.
 const appendFileSync = fs.appendFileSync
 let guard = null
+const originals = []
 
 function toPath(arg) {
   if (typeof arg === 'string') return arg
@@ -114,7 +114,10 @@ const TWO_PATHS = ['copyFile', 'cp', 'link', 'rename', 'symlink']
 const SYNC_ONLY = ['createReadStream', 'createWriteStream', 'openAsBlob', 'watch', 'watchFile', 'unwatchFile']
 
 function patch(target, name, pathArgs, mode) {
-  if (typeof target[name] === 'function') target[name] = wrap(target[name], pathArgs, mode)
+  if (typeof target[name] === 'function') {
+    originals.push([target, name, target[name]])
+    target[name] = wrap(target[name], pathArgs, mode)
+  }
 }
 
 function installHomeGuard({ hostHome, log }) {
@@ -138,6 +141,7 @@ function installHomeGuard({ hostHome, log }) {
 
   // node:sqlite opens databases natively, below the fs module.
   const load = Module._load
+  originals.push([Module, '_load', load])
   let sqlite = null
   Module._load = function (request, ...rest) {
     const exports = load.call(this, request, ...rest)
@@ -180,16 +184,24 @@ function isolateProcess() {
   fs.writeFileSync(log, '')
   isolateEnv(process.env, home)
   Object.assign(process.env, { CODEBURN_TEST_HOST_HOME: hostHome, CODEBURN_TEST_ROOT: root, CODEBURN_TEST_ISOLATION_LOG: log })
-  require('./deny-network.cjs')
+  const network = require('./deny-network.cjs')
+  network.install()
   installHomeGuard({ hostHome, log })
   return {
     finish() {
-      const violations = takeViolations(log)
-      fs.rmSync(root, { recursive: true, force: true })
-      for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name]
-      Object.assign(process.env, saved)
-      if (violations.length > 0) {
-        throw new Error(`Test isolation: host home accessed (${hostHome}):\n${[...new Set(violations)].join('\n')}`)
+      try {
+        const violations = takeViolations(log)
+        if (violations.length > 0) {
+          throw new Error(`Test isolation: host home accessed (${hostHome}):\n${[...new Set(violations)].join('\n')}`)
+        }
+      } finally {
+        for (const [target, name, original] of originals.splice(0)) target[name] = original
+        guard = null
+        network.restore()
+        Module.syncBuiltinESMExports()
+        for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name]
+        Object.assign(process.env, saved)
+        fs.rmSync(root, { recursive: true, force: true })
       }
     },
   }

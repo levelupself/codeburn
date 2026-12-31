@@ -41,11 +41,23 @@ function codexSession(codexHome: string) {
 
 function plantHostData() {
   const overrides = Object.fromEntries(PATH_OVERRIDE_VARS.map(name => [name, join(sentinel, 'override', name)]))
+  for (const root of Object.values(overrides)) put(join(root, 'sentinel'))
+  put(join(overrides['FACTORY_DIR']!, 'sessions', 'sentinel.jsonl'))
+  put(join(overrides['QWEN_DATA_DIR']!, 'sentinel', 'sentinel.jsonl'))
+  put(join(overrides['GOOSE_PATH_ROOT']!, 'data', 'sessions', 'sessions.db'))
   claudeSession(join(sentinel, '.claude', 'projects'))
   claudeSession(join(overrides['CLAUDE_CONFIG_DIR']!, 'projects'))
   for (const appData of [join('.config'), join('Library', 'Application Support'), join('AppData', 'Roaming')]) {
     claudeSession(join(sentinel, appData, 'Claude', 'local-agent-mode-sessions', 'sentinel-desktop', 'projects'))
     put(join(sentinel, appData, 'Cursor', 'User', 'globalStorage', 'state.vscdb'))
+    put(join(sentinel, appData, 'Kiro', 'User', 'globalStorage', 'kiro.kiroagent', 'a'.repeat(32), 'sentinel.chat'))
+    put(join(sentinel, appData, 'Kiro', 'User', 'workspaceStorage', 'a'.repeat(32), 'workspace.json'))
+    for (const extension of ['kilocode.kilo-code', 'rooveterinaryinc.roo-cline']) {
+      put(join(sentinel, appData, 'Code', 'User', 'globalStorage', extension, 'tasks', 'sentinel', 'api_conversation_history.json'))
+    }
+    for (const editor of ['Code', 'Code - Insiders']) {
+      put(join(sentinel, appData, editor, 'User', 'workspaceStorage', 'sentinel', 'GitHub.copilot-chat', 'transcripts', 'sentinel.jsonl'))
+    }
   }
   codexSession(join(sentinel, '.codex'))
   codexSession(overrides['CODEX_HOME']!)
@@ -53,7 +65,11 @@ function plantHostData() {
     '.cursor/projects/sentinel', '.pi/agent/sessions/sentinel.jsonl', '.omp/agent/sessions/sentinel.jsonl',
     '.gemini/tmp/sentinel', '.qwen/projects/sentinel', '.copilot/session-state/sentinel', '.factory/sessions/sentinel',
     '.local/share/opencode/opencode.db', '.local/share/goose/sessions/sessions.db', '.cache/codeburn/sentinel',
-    '.config/codeburn/config.json',
+    '.config/codeburn/config.json', '.gemini/antigravity/conversations/sentinel.pb',
+    '.openclaw/agents/sentinel/sessions/sentinel.jsonl', '.clawdbot/agents/sentinel/sessions/sentinel.jsonl',
+    '.moltbot/agents/sentinel/sessions/sentinel.jsonl', '.moldbot/agents/sentinel/sessions/sentinel.jsonl',
+    '.vscode-server/data/User/workspaceStorage/sentinel/GitHub.copilot-chat/transcripts/sentinel.jsonl',
+    'AppData/Roaming/Block/goose/sessions/sessions.db',
   ]) put(join(sentinel, marker))
   const xdg = { XDG_CONFIG_HOME: '.config', XDG_DATA_HOME: '.local/share', XDG_CACHE_HOME: '.cache', XDG_STATE_HOME: '.local/state' }
   return { overrides, xdg: Object.fromEntries(Object.entries(xdg).map(([name, dir]) => [name, join(sentinel, dir)])) }
