@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdtemp, mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawn, spawnSync } from 'node:child_process'
@@ -15,6 +15,11 @@ function env() {
     NODE_OPTIONS: '', CODEX_HOME: join(home, '.codex'), CLAUDE_CONFIG_DIR: join(home, '.claude'),
     XDG_DATA_HOME: join(home, '.local/share'), FACTORY_DIR: join(home, '.factory'),
     QWEN_DATA_DIR: join(home, '.qwen'), GOOSE_PATH_ROOT: join(home, '.goose') }
+}
+function cli(args: string[]) {
+  const result = spawnSync(process.execPath, [...baseArgs, ...args], { env: env(), encoding: 'utf8', timeout: 30_000 })
+  expect(result.status, result.stderr).toBe(0)
+  return result
 }
 function report(args: string[] = []) {
   const result = spawnSync(process.execPath, [...baseArgs, 'report', '--provider', 'codex', '--format', 'json', ...args], {
@@ -35,6 +40,16 @@ async function session(name: string, estimated: boolean, model = 'gpt-5') {
     } }) } },
   ]
   await writeFile(join(dir, `rollout-${name}.jsonl`), records.map(r => JSON.stringify(r)).join('\n') + '\n')
+}
+async function claudeSession(name: string, at: Date, model: string) {
+  const dir = join(home, '.claude/projects', name)
+  await mkdir(dir, { recursive: true })
+  const file = join(dir, `${name}.jsonl`)
+  await writeFile(file, JSON.stringify({
+    type: 'assistant', sessionId: name, cwd: `/synthetic/${name}`, timestamp: at.toISOString(),
+    message: { id: name, model, role: 'assistant', content: [], usage: { input_tokens: 1_000_000, output_tokens: 100_000 } },
+  }) + '\n')
+  await utimes(file, at, at)
 }
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'codeburn-quality-'))
@@ -90,9 +105,9 @@ describe('report data quality', { timeout: 30_000 }, () => {
     expect(data.dataQuality).toMatchObject({ observedCalls: 0, estimatedCalls: 0, unknownProvenanceCalls: 1, costComplete: true })
   })
 
-  it('counts only selected calls even when hydration parsed an unpriced project', async () => {
+  it('counts only selected calls even when the warm cache holds an unpriced project', async () => {
     await session('unpriced', false, unknown)
-    report() // Hydrate and warm every project before selecting one.
+    report() // Warm the Codex cache with every project before selecting one.
     const { data } = report(['--project', 'estimated'])
     expect(data.dataQuality).toMatchObject({ observedCalls: 0, estimatedCalls: 1, unpricedCalls: 0, unpricedModels: [], costComplete: true })
     const empty = report(['--project', 'absent']).data
@@ -108,6 +123,34 @@ describe('report data quality', { timeout: 30_000 }, () => {
       expect(data.dataQuality).toMatchObject({ observedCalls: 1, unpricedCalls: 1, unpricedModels: [unknown], costComplete: false })
       expect(stderr).toContain('no known price')
     }
+  })
+
+  it('reads only the selected provider and range for narrow JSON reports', async () => {
+    const historical = 'fixture-history-only-model'
+    await claudeSession('history', new Date(Date.now() - 60 * 24 * 60 * 60 * 1000), historical)
+    const today = timestamp.slice(0, 10)
+    for (const args of [['-p', 'today'], ['--from', today, '--to', today]]) {
+      const { data, stderr } = report(args)
+      expect(data.overview.calls).toBe(2)
+      expect(data.dataQuality).toMatchObject({ observedCalls: 1, estimatedCalls: 1, unpricedCalls: 0, costComplete: true })
+      expect(data.plan).toBeUndefined()
+      expect(stderr).toContain('could not refresh model prices')
+      expect(stderr).not.toContain(historical)
+      await expect(access(join(cache, 'daily-cache.json'))).rejects.toThrow()
+    }
+    // Positive control: history hydration does see the unrelated provider's old session.
+    const status = cli(['status', '--format', 'menubar-json', '--period', 'all', '--no-optimize'])
+    expect(status.stderr).toContain(historical)
+    await access(join(cache, 'daily-cache.json'))
+  })
+
+  it('keeps plan-period reads for narrow JSON reports', async () => {
+    await claudeSession('planned', new Date(timestamp), 'claude-sonnet-4-5')
+    cli(['plan', 'set', 'custom', '--monthly-usd', '100', '--provider', 'claude', '--reset-day', '1'])
+    const { data } = report(['-p', 'today'])
+    expect(data.overview.calls).toBe(2)
+    expect(data.plan).toMatchObject({ id: 'custom', budget: 100 })
+    expect(data.plan.spent).toBeGreaterThan(0)
   })
 
   it('labels fresh cached rates without a fallback warning', async () => {

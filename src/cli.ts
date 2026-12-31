@@ -326,8 +326,9 @@ program
 
     const period = toPeriod(opts.period)
     if (opts.format === 'json') {
+      // JSON reads only the selected range (plus any plan period); it never uses the
+      // daily cache, so it skips hydration's all-provider history backfill.
       await loadPricing()
-      await hydrateCache()
       if (customRange) {
         const label = `${opts.from ?? 'all'} to ${opts.to ?? 'today'}`
         const projects = filterProjectsByName(
