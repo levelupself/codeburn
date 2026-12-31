@@ -230,10 +230,9 @@ describe('computeComparison', () => {
     const rows = computeComparison(a, b)
 
     const cacheRow = rows.find(r => r.label === 'Cache hit rate')!
-    const totalA = 5000 + 30000 + 5000
-    const totalB = 10000 + 10000 + 5000
-    expect(cacheRow.valueA).toBeCloseTo(30000 / totalA * 100)
-    expect(cacheRow.valueB).toBeCloseTo(10000 / totalB * 100)
+    // Cache writes are not part of the denominator.
+    expect(cacheRow.valueA).toBeCloseTo(30000 / (5000 + 30000) * 100)
+    expect(cacheRow.valueB).toBeCloseTo(10000 / (10000 + 10000) * 100)
     expect(cacheRow.winner).toBe('a')
   })
 })

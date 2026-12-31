@@ -1,6 +1,7 @@
 import { readdir, readFile } from 'fs/promises'
 import { join } from 'path'
 
+import { cacheHitFraction } from './cache-hit-rate.js'
 import type { ProjectSummary } from './types.js'
 
 const PLANNING_TOOLS = new Set(['TaskCreate', 'TaskUpdate', 'TodoWrite', 'EnterPlanMode', 'ExitPlanMode'])
@@ -157,8 +158,8 @@ const METRICS: MetricDef[] = [
     formatFn: 'percent',
     higherIsBetter: true,
     compute: s => {
-      const total = s.inputTokens + s.cacheReadTokens + s.cacheWriteTokens
-      return total > 0 ? (s.cacheReadTokens / total) * 100 : null
+      const hit = cacheHitFraction(s.inputTokens, s.cacheReadTokens)
+      return hit === null ? null : hit * 100
     },
   },
 ]

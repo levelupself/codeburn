@@ -19,6 +19,7 @@ export type ProviderCost = {
   cost: number
 }
 import type { OptimizeResult } from './optimize.js'
+import { cacheHitFraction } from './cache-hit-rate.js'
 
 const TOP_ACTIVITIES_LIMIT = 20
 const TOP_MODELS_LIMIT = 20
@@ -100,9 +101,7 @@ function aggregateOneShotRate(categories: PeriodData['categories']): number | nu
 }
 
 function cacheHitPercent(inputTokens: number, cacheReadTokens: number): number {
-  const denom = inputTokens + cacheReadTokens
-  if (denom === 0) return 0
-  return (cacheReadTokens / denom) * 100
+  return (cacheHitFraction(inputTokens, cacheReadTokens) ?? 0) * 100
 }
 
 function buildTopActivities(categories: PeriodData['categories']): MenubarPayload['current']['topActivities'] {

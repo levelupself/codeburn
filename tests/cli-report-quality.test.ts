@@ -41,13 +41,13 @@ async function session(name: string, estimated: boolean, model = 'gpt-5') {
   ]
   await writeFile(join(dir, `rollout-${name}.jsonl`), records.map(r => JSON.stringify(r)).join('\n') + '\n')
 }
-async function claudeSession(name: string, at: Date, model: string) {
+async function claudeSession(name: string, at: Date, model: string, usage: Record<string, number> = { input_tokens: 1_000_000, output_tokens: 100_000 }) {
   const dir = join(home, '.claude/projects', name)
   await mkdir(dir, { recursive: true })
   const file = join(dir, `${name}.jsonl`)
   await writeFile(file, JSON.stringify({
     type: 'assistant', sessionId: name, cwd: `/synthetic/${name}`, timestamp: at.toISOString(),
-    message: { id: name, model, role: 'assistant', content: [], usage: { input_tokens: 1_000_000, output_tokens: 100_000 } },
+    message: { id: name, model, role: 'assistant', content: [], usage },
   }) + '\n')
   await utimes(file, at, at)
 }
@@ -151,6 +151,16 @@ describe('report data quality', { timeout: 30_000 }, () => {
     expect(data.overview.calls).toBe(2)
     expect(data.plan).toMatchObject({ id: 'custom', budget: 100 })
     expect(data.plan.spent).toBeGreaterThan(0)
+  })
+
+  it('excludes cache writes from the JSON report cache hit rate', async () => {
+    // Same token counts as tests/cache-hit-rate.test.ts, which covers dashboard, compare and menubar.
+    await claudeSession('cached', new Date(timestamp), 'claude-sonnet-4-5', {
+      input_tokens: 100, output_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 100,
+    })
+    const data = JSON.parse(cli(['report', '--provider', 'claude', '--format', 'json', '-p', 'today']).stdout)
+    expect(data.overview.tokens).toMatchObject({ input: 100, cacheRead: 100, cacheWrite: 100 })
+    expect(data.overview.cacheHitPercent).toBe(50)
   })
 
   it('labels fresh cached rates without a fallback warning', async () => {
