@@ -1,7 +1,7 @@
 import { writeFile, mkdir, readdir, stat, rm } from 'fs/promises'
 import { dirname, join, resolve } from 'path'
 
-import { CATEGORY_LABELS, type ProjectSummary, type TaskCategory } from './types.js'
+import { getCategoryLabel, type ProjectSummary } from './types.js'
 import { getCurrency, convertCost } from './currency.js'
 import { dateKey } from './day-aggregator.js'
 
@@ -44,7 +44,7 @@ type DailyAgg = {
 }
 
 function buildDailyRows(projects: ProjectSummary[], period: string): Row[] {
-  const daily: Record<string, DailyAgg> = {}
+  const daily: Record<string, DailyAgg> = Object.create(null)
   for (const project of projects) {
     for (const session of project.sessions) {
       for (const turn of session.turns) {
@@ -80,7 +80,7 @@ function buildDailyRows(projects: ProjectSummary[], period: string): Row[] {
 }
 
 function buildActivityRows(projects: ProjectSummary[], period: string): Row[] {
-  const catTotals: Record<string, { turns: number; cost: number }> = {}
+  const catTotals: Record<string, { turns: number; cost: number }> = Object.create(null)
   for (const project of projects) {
     for (const session of project.sessions) {
       for (const [cat, d] of Object.entries(session.categoryBreakdown)) {
@@ -96,7 +96,7 @@ function buildActivityRows(projects: ProjectSummary[], period: string): Row[] {
     .sort(([, a], [, b]) => b.cost - a.cost)
     .map(([cat, d]) => ({
       Period: period,
-      Activity: CATEGORY_LABELS[cat as TaskCategory] ?? cat,
+      Activity: getCategoryLabel(cat),
       [`Cost (${code})`]: round2(convertCost(d.cost)),
       'Share (%)': pct(d.cost, totalCost),
       Turns: d.turns,
@@ -104,7 +104,7 @@ function buildActivityRows(projects: ProjectSummary[], period: string): Row[] {
 }
 
 function buildModelRows(projects: ProjectSummary[], period: string): Row[] {
-  const modelTotals: Record<string, { calls: number; cost: number; input: number; output: number; cacheRead: number; cacheWrite: number }> = {}
+  const modelTotals: Record<string, { calls: number; cost: number; input: number; output: number; cacheRead: number; cacheWrite: number }> = Object.create(null)
   for (const project of projects) {
     for (const session of project.sessions) {
       for (const [model, d] of Object.entries(session.modelBreakdown)) {
@@ -137,7 +137,7 @@ function buildModelRows(projects: ProjectSummary[], period: string): Row[] {
 }
 
 function buildToolRows(projects: ProjectSummary[]): Row[] {
-  const toolTotals: Record<string, number> = {}
+  const toolTotals: Record<string, number> = Object.create(null)
   for (const project of projects) {
     for (const session of project.sessions) {
       for (const [tool, d] of Object.entries(session.toolBreakdown)) {
@@ -156,7 +156,7 @@ function buildToolRows(projects: ProjectSummary[]): Row[] {
 }
 
 function buildBashRows(projects: ProjectSummary[]): Row[] {
-  const bashTotals: Record<string, number> = {}
+  const bashTotals: Record<string, number> = Object.create(null)
   for (const project of projects) {
     for (const session of project.sessions) {
       for (const [cmd, d] of Object.entries(session.bashBreakdown)) {

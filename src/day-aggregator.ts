@@ -1,6 +1,6 @@
 import type { DailyEntry } from './daily-cache.js'
 import type { PeriodData } from './menubar-json.js'
-import { CATEGORY_LABELS, type ProjectSummary, type TaskCategory } from './types.js'
+import { getCategoryLabel, type ProjectSummary } from './types.js'
 
 function emptyEntry(date: string): DailyEntry {
   return {
@@ -14,9 +14,10 @@ function emptyEntry(date: string): DailyEntry {
     cacheWriteTokens: 0,
     editTurns: 0,
     oneShotTurns: 0,
-    models: {},
-    categories: {},
-    providers: {},
+    // Keys are model, category and provider names from local logs.
+    models: Object.create(null),
+    categories: Object.create(null),
+    providers: Object.create(null),
   }
 }
 
@@ -50,6 +51,7 @@ export function aggregateProjectsIntoDays(projects: ProjectSummary[]): DailyEntr
         turnDay.editTurns += editTurns
         turnDay.oneShotTurns += oneShotTurns
 
+        // nosemgrep: no-bracket-assign-on-literal-object-map -- emptyEntry() maps are null-prototype
         const cat = turnDay.categories[turn.category] ?? { turns: 0, cost: 0, editTurns: 0, oneShotTurns: 0 }
         cat.turns += 1
         cat.cost += turnCost
@@ -68,6 +70,7 @@ export function aggregateProjectsIntoDays(projects: ProjectSummary[]): DailyEntr
           callDay.cacheReadTokens += call.usage.cacheReadInputTokens
           callDay.cacheWriteTokens += call.usage.cacheCreationInputTokens
 
+          // nosemgrep: no-bracket-assign-on-literal-object-map -- emptyEntry() maps are null-prototype
           const model = callDay.models[call.model] ?? {
             calls: 0, cost: 0,
             inputTokens: 0, outputTokens: 0,
@@ -81,6 +84,7 @@ export function aggregateProjectsIntoDays(projects: ProjectSummary[]): DailyEntr
           model.cacheWriteTokens += call.usage.cacheCreationInputTokens
           callDay.models[call.model] = model
 
+          // nosemgrep: no-bracket-assign-on-literal-object-map -- emptyEntry() maps are null-prototype
           const provider = callDay.providers[call.provider] ?? { calls: 0, cost: 0 }
           provider.calls += 1
           provider.cost += call.costUSD
@@ -96,8 +100,8 @@ export function aggregateProjectsIntoDays(projects: ProjectSummary[]): DailyEntr
 export function buildPeriodDataFromDays(days: DailyEntry[], label: string): PeriodData {
   let cost = 0, calls = 0, sessions = 0
   let inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0
-  const catTotals: Record<string, { turns: number; cost: number; editTurns: number; oneShotTurns: number }> = {}
-  const modelTotals: Record<string, { calls: number; cost: number }> = {}
+  const catTotals: Record<string, { turns: number; cost: number; editTurns: number; oneShotTurns: number }> = Object.create(null)
+  const modelTotals: Record<string, { calls: number; cost: number }> = Object.create(null)
 
   for (const d of days) {
     cost += d.cost
@@ -135,7 +139,7 @@ export function buildPeriodDataFromDays(days: DailyEntry[], label: string): Peri
     cacheWriteTokens,
     categories: Object.entries(catTotals)
       .sort(([, a], [, b]) => b.cost - a.cost)
-      .map(([cat, d]) => ({ name: CATEGORY_LABELS[cat as TaskCategory] ?? cat, ...d })),
+      .map(([cat, d]) => ({ name: getCategoryLabel(cat), ...d })),
     models: Object.entries(modelTotals)
       .sort(([, a], [, b]) => b.cost - a.cost)
       .map(([name, d]) => ({ name, ...d })),

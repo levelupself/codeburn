@@ -180,3 +180,8 @@ export const CATEGORY_LABELS: Record<TaskCategory, string> = {
   brainstorming: 'Brainstorming',
   general: 'General',
 }
+
+// Category keys can be reloaded from on-disk caches, so never resolve an inherited property.
+export function getCategoryLabel(category: string): string {
+  return Object.hasOwn(CATEGORY_LABELS, category) ? CATEGORY_LABELS[category as TaskCategory] : category
+}

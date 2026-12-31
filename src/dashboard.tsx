@@ -2,7 +2,7 @@ import { homedir } from 'os'
 
 import React, { useState, useCallback, useEffect, useRef } from 'react'
 import { render, Box, Text, useInput, useApp, useWindowSize } from 'ink'
-import { CATEGORY_LABELS, type DateRange, type ProjectSummary, type TaskCategory } from './types.js'
+import { getCategoryLabel, type DateRange, type ProjectSummary, type TaskCategory } from './types.js'
 import { formatCost, formatTokens } from './format.js'
 import { cacheHitFraction } from './cache-hit-rate.js'
 import { parseAllSessions, filterProjectsByName } from './parser.js'
@@ -35,6 +35,11 @@ const LANG_DISPLAY_NAMES: Record<string, string> = {
   sql: 'SQL', shell: 'Shell', shellscript: 'Shell Script', bash: 'Bash',
   typescriptreact: 'TSX', javascriptreact: 'JSX',
   markdown: 'Markdown', dockerfile: 'Dockerfile', toml: 'TOML',
+}
+
+// Lookup keys come from logs, caches or flags; never resolve an inherited Object.prototype member.
+function ownValue<T>(table: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.hasOwn(table, key) ? table[key] : undefined
 }
 
 const PANEL_COLORS = {
@@ -216,8 +221,8 @@ export function Overview({ projects, label, width, planUsage }: { projects: Proj
 }
 
 function DailyActivity({ projects, days = 14, pw, bw }: { projects: ProjectSummary[]; days?: number; pw: number; bw: number }) {
-  const dailyCosts: Record<string, number> = {}
-  const dailyCalls: Record<string, number> = {}
+  const dailyCosts: Record<string, number> = Object.create(null)
+  const dailyCalls: Record<string, number> = Object.create(null)
   for (const project of projects) {
     for (const session of project.sessions) {
       for (const turn of session.turns) {
@@ -299,7 +304,7 @@ const MODEL_COL_CALLS = 7
 const MODEL_NAME_WIDTH = 14
 
 export function ModelBreakdown({ projects, pw, bw }: { projects: ProjectSummary[]; pw: number; bw: number }) {
-  const modelTotals: Record<string, { calls: number; costUSD: number; freshInput: number; cacheRead: number }> = {}
+  const modelTotals: Record<string, { calls: number; costUSD: number; freshInput: number; cacheRead: number }> = Object.create(null)
   for (const project of projects) {
     for (const session of project.sessions) {
       for (const [model, data] of Object.entries(session.modelBreakdown)) {
@@ -337,8 +342,8 @@ export function ModelBreakdown({ projects, pw, bw }: { projects: ProjectSummary[
 const SKILL_SUB_ROWS_LIMIT = 5
 
 function ActivityBreakdown({ projects, pw, bw }: { projects: ProjectSummary[]; pw: number; bw: number }) {
-  const categoryTotals: Record<string, { turns: number; costUSD: number; editTurns: number; oneShotTurns: number }> = {}
-  const skillTotals: Record<string, { turns: number; costUSD: number; editTurns: number; oneShotTurns: number }> = {}
+  const categoryTotals: Record<string, { turns: number; costUSD: number; editTurns: number; oneShotTurns: number }> = Object.create(null)
+  const skillTotals: Record<string, { turns: number; costUSD: number; editTurns: number; oneShotTurns: number }> = Object.create(null)
   for (const project of projects) {
     for (const session of project.sessions) {
       for (const [cat, data] of Object.entries(session.categoryBreakdown)) {
@@ -368,7 +373,7 @@ function ActivityBreakdown({ projects, pw, bw }: { projects: ProjectSummary[]; p
         const rows = [
           <Text key={cat} wrap="truncate-end">
             <HBar value={data.costUSD} max={maxCost} width={bw} />
-            <Text color={CATEGORY_COLORS[cat as TaskCategory] ?? '#666666'}> {fit(CATEGORY_LABELS[cat as TaskCategory] ?? cat, 13)}</Text>
+            <Text color={ownValue(CATEGORY_COLORS, cat) ?? '#666666'}> {fit(getCategoryLabel(cat), 13)}</Text>
             <Text color={GOLD}>{formatCost(data.costUSD).padStart(8)}</Text>
             <Text>{String(data.turns).padStart(6)}</Text>
             <Text color={data.editTurns === 0 ? DIM : oneShotPct === '100%' ? '#5BF58C' : ORANGE}>{String(oneShotPct).padStart(7)}</Text>
@@ -395,7 +400,7 @@ function ActivityBreakdown({ projects, pw, bw }: { projects: ProjectSummary[]; p
 }
 
 function ToolBreakdown({ projects, pw, bw, title, filterPrefix }: { projects: ProjectSummary[]; pw: number; bw: number; title?: string; filterPrefix?: string }) {
-  const toolTotals: Record<string, number> = {}
+  const toolTotals: Record<string, number> = Object.create(null)
   for (const project of projects) {
     for (const session of project.sessions) {
       for (const [tool, data] of Object.entries(session.toolBreakdown)) {
@@ -412,7 +417,7 @@ function ToolBreakdown({ projects, pw, bw, title, filterPrefix }: { projects: Pr
       <Text dimColor wrap="truncate-end">{''.padEnd(bw + 1 + nw)}{'calls'.padStart(7)}</Text>
       {sorted.slice(0, 10).map(([tool, calls]) => {
         const raw = filterPrefix ? tool.slice(filterPrefix.length) : tool
-        const display = filterPrefix ? (LANG_DISPLAY_NAMES[raw] ?? raw) : raw
+        const display = filterPrefix ? (ownValue(LANG_DISPLAY_NAMES, raw) ?? raw) : raw
         return (
           <Text key={tool} wrap="truncate-end">
             <HBar value={calls} max={maxCalls} width={bw} />
@@ -464,7 +469,7 @@ function TopSessions({ projects, pw, bw }: { projects: ProjectSummary[]; pw: num
 }
 
 function McpBreakdown({ projects, pw, bw }: { projects: ProjectSummary[]; pw: number; bw: number }) {
-  const mcpTotals: Record<string, number> = {}
+  const mcpTotals: Record<string, number> = Object.create(null)
   for (const project of projects) { for (const session of project.sessions) { for (const [server, data] of Object.entries(session.mcpBreakdown)) { mcpTotals[server] = (mcpTotals[server] ?? 0) + data.calls } } }
   const sorted = Object.entries(mcpTotals).sort(([, a], [, b]) => b - a)
   if (sorted.length === 0) return <Panel title="MCP Servers" color={PANEL_COLORS.mcp} width={pw}><Text dimColor>No MCP usage</Text></Panel>
@@ -481,7 +486,7 @@ function McpBreakdown({ projects, pw, bw }: { projects: ProjectSummary[]; pw: nu
 }
 
 function BashBreakdown({ projects, pw, bw }: { projects: ProjectSummary[]; pw: number; bw: number }) {
-  const bashTotals: Record<string, number> = {}
+  const bashTotals: Record<string, number> = Object.create(null)
   for (const project of projects) { for (const session of project.sessions) { for (const [cmd, data] of Object.entries(session.bashBreakdown)) { bashTotals[cmd] = (bashTotals[cmd] ?? 0) + data.calls } } }
   const sorted = Object.entries(bashTotals).sort(([, a], [, b]) => b - a)
   if (sorted.length === 0) return <Panel title="Shell Commands" color={PANEL_COLORS.bash} width={pw}><Text dimColor>No shell commands</Text></Panel>
@@ -505,7 +510,7 @@ const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   opencode: 'OpenCode',
   pi: 'Pi',
 }
-function getProviderDisplayName(name: string): string { return PROVIDER_DISPLAY_NAMES[name] ?? name }
+function getProviderDisplayName(name: string): string { return ownValue(PROVIDER_DISPLAY_NAMES, name) ?? name }
 
 function PeriodTabs({ active, providerName, showProvider }: { active: Period; providerName?: string; showProvider?: boolean }) {
   return (
@@ -518,7 +523,7 @@ function PeriodTabs({ active, providerName, showProvider }: { active: Period; pr
         ))}
       </Box>
       {showProvider && providerName && (
-        <Box><Text color={DIM}>|  </Text><Text color={ORANGE} bold>[p]</Text><Text bold color={PROVIDER_COLORS[providerName] ?? ORANGE}> {getProviderDisplayName(providerName)}</Text></Box>
+        <Box><Text color={DIM}>|  </Text><Text color={ORANGE} bold>[p]</Text><Text bold color={ownValue(PROVIDER_COLORS, providerName) ?? ORANGE}> {getProviderDisplayName(providerName)}</Text></Box>
       )}
     </Box>
   )

@@ -7,6 +7,7 @@ export const integrationTests = [
   'tests/cli-codex-repricing.test.ts',
   'tests/cli-menubar.test.ts',
   'tests/cli-plan.test.ts',
+  'tests/cli-prototype-keys.test.ts',
   'tests/cli-report-quality.test.ts',
   'tests/codex-cache-large.test.ts',
 ]

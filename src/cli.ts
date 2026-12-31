@@ -11,7 +11,7 @@ import { buildMenubarPayload } from './menubar-json.js'
 import { cacheHitFraction } from './cache-hit-rate.js'
 import { getDaysInRange, ensureCacheHydrated, emptyCache, BACKFILL_DAYS, toDateString, type DailyEntry } from './daily-cache.js'
 import { aggregateProjectsIntoDays, buildPeriodDataFromDays, dateKey } from './day-aggregator.js'
-import { CATEGORY_LABELS, type DateRange, type ProjectSummary, type TaskCategory } from './types.js'
+import { getCategoryLabel, type DateRange, type ProjectSummary } from './types.js'
 import { renderDashboard } from './dashboard.js'
 import { parseDateRangeFlags, getDateRange, toPeriod, type Period } from './cli-date.js'
 import { runOptimize, scanAndDetect } from './optimize.js'
@@ -174,7 +174,7 @@ function buildJsonReport(projects: ProjectSummary[], period: string, periodKey: 
   const cacheHit = cacheHitFraction(totalInput, totalCacheRead)
   const cacheHitPercent = cacheHit === null ? 0 : Math.round(cacheHit * 1000) / 10
 
-  const dailyMap: Record<string, { cost: number; calls: number }> = {}
+  const dailyMap: Record<string, { cost: number; calls: number }> = Object.create(null)
   for (const sess of sessions) {
     for (const turn of sess.turns) {
       if (!turn.timestamp) { continue }
@@ -204,7 +204,7 @@ function buildJsonReport(projects: ProjectSummary[], period: string, periodKey: 
     dataQuality: summarizeProjectQuality([p]),
   }))
 
-  const modelMap: Record<string, { calls: number; cost: number; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }> = {}
+  const modelMap: Record<string, { calls: number; cost: number; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }> = Object.create(null)
   for (const sess of sessions) {
     for (const [model, d] of Object.entries(sess.modelBreakdown)) {
       if (!modelMap[model]) { modelMap[model] = { calls: 0, cost: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 } }
@@ -220,7 +220,7 @@ function buildJsonReport(projects: ProjectSummary[], period: string, periodKey: 
     .sort(([, a], [, b]) => b.cost - a.cost)
     .map(([name, { cost, ...rest }]) => ({ name, ...rest, cost: convertCost(cost) }))
 
-  const catMap: Record<string, { turns: number; cost: number; editTurns: number; oneShotTurns: number }> = {}
+  const catMap: Record<string, { turns: number; cost: number; editTurns: number; oneShotTurns: number }> = Object.create(null)
   for (const sess of sessions) {
     for (const [cat, d] of Object.entries(sess.categoryBreakdown)) {
       if (!catMap[cat]) { catMap[cat] = { turns: 0, cost: 0, editTurns: 0, oneShotTurns: 0 } }
@@ -233,7 +233,7 @@ function buildJsonReport(projects: ProjectSummary[], period: string, periodKey: 
   const activities = Object.entries(catMap)
     .sort(([, a], [, b]) => b.cost - a.cost)
     .map(([cat, d]) => ({
-      category: CATEGORY_LABELS[cat as TaskCategory] ?? cat,
+      category: getCategoryLabel(cat),
       cost: convertCost(d.cost),
       turns: d.turns,
       editTurns: d.editTurns,
@@ -241,9 +241,9 @@ function buildJsonReport(projects: ProjectSummary[], period: string, periodKey: 
       oneShotRate: d.editTurns > 0 ? Math.round((d.oneShotTurns / d.editTurns) * 1000) / 10 : null,
     }))
 
-  const toolMap: Record<string, number> = {}
-  const mcpMap: Record<string, number> = {}
-  const bashMap: Record<string, number> = {}
+  const toolMap: Record<string, number> = Object.create(null)
+  const mcpMap: Record<string, number> = Object.create(null)
+  const bashMap: Record<string, number> = Object.create(null)
   for (const sess of sessions) {
     for (const [tool, d] of Object.entries(sess.toolBreakdown)) {
       toolMap[tool] = (toolMap[tool] ?? 0) + d.calls
@@ -347,8 +347,8 @@ program
 
 function buildPeriodData(label: string, projects: ProjectSummary[]): PeriodData {
   const sessions = projects.flatMap(p => p.sessions)
-  const catTotals: Record<string, { turns: number; cost: number; editTurns: number; oneShotTurns: number }> = {}
-  const modelTotals: Record<string, { calls: number; cost: number }> = {}
+  const catTotals: Record<string, { turns: number; cost: number; editTurns: number; oneShotTurns: number }> = Object.create(null)
+  const modelTotals: Record<string, { calls: number; cost: number }> = Object.create(null)
   let inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0
 
   for (const sess of sessions) {
@@ -378,7 +378,7 @@ function buildPeriodData(label: string, projects: ProjectSummary[]): PeriodData 
     inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens,
     categories: Object.entries(catTotals)
       .sort(([, a], [, b]) => b.cost - a.cost)
-      .map(([cat, d]) => ({ name: CATEGORY_LABELS[cat as TaskCategory] ?? cat, ...d })),
+      .map(([cat, d]) => ({ name: getCategoryLabel(cat), ...d })),
     models: Object.entries(modelTotals)
       .sort(([, a], [, b]) => b.cost - a.cost)
       .map(([name, d]) => ({ name, ...d })),
@@ -455,7 +455,7 @@ program
       const displayNameByName = new Map(allProviders.map(p => [p.name, p.displayName]))
       const providers: ProviderCost[] = []
       if (isAllProviders) {
-        const providerTotals: Record<string, number> = {}
+        const providerTotals: Record<string, number> = Object.create(null)
         for (const d of currentDays) {
           for (const [name, p] of Object.entries(d.providers)) {
             providerTotals[name] = (providerTotals[name] ?? 0) + p.cost
@@ -500,7 +500,7 @@ program
             topModels,
           }
         }
-        const prov = d.providers[pf] ?? { calls: 0, cost: 0 }
+        const prov = (Object.hasOwn(d.providers, pf) ? d.providers[pf] : undefined) ?? { calls: 0, cost: 0 }
         return {
           date: d.date,
           cost: prov.cost,
@@ -709,7 +709,8 @@ program
   .option('--list', 'List configured aliases')
   .action(async (from?: string, to?: string, opts?: { remove?: string; list?: boolean }) => {
     const config = await readConfig()
-    const aliases = config.modelAliases ?? {}
+    // Model names are user data; copy into a null-prototype record so '__proto__' is a key.
+    const aliases: Record<string, string> = Object.assign(Object.create(null), config.modelAliases)
 
     if (opts?.list || (!from && !opts?.remove)) {
       const entries = Object.entries(aliases)
@@ -727,7 +728,7 @@ program
     }
 
     if (opts?.remove) {
-      if (!(opts.remove in aliases)) {
+      if (!Object.hasOwn(aliases, opts.remove)) {
         console.error(`\n  Alias not found: ${opts.remove}\n`)
         process.exitCode = 1
         return

@@ -139,7 +139,7 @@ function buildOptimize(optimize: OptimizeResult | null): MenubarPayload['optimiz
 }
 
 function buildProviders(providers: ProviderCost[]): Record<string, number> {
-  const map: Record<string, number> = {}
+  const map: Record<string, number> = Object.create(null)
   for (const p of providers) {
     if (p.cost < 0) continue
     map[p.name.toLowerCase()] = p.cost
