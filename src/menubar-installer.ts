@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rename, rm, stat } from 'node:fs/promises'
-import { homedir, platform, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { homedir, platform } from 'node:os'
+import { dirname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { Readable } from 'node:stream'
 
@@ -201,7 +201,12 @@ export async function installMenubarApp(
   system.log('Looking up the latest CodeBurn Menubar release...')
   const { zip, checksum } = await system.fetchLatestReleaseAssets()
 
-  const stagingDir = await system.mkdtemp(join(tmpdir(), 'codeburn-menubar-'))
+  // Stage inside the destination folder, so every rename below stays on one filesystem (a
+  // system temp dir can be on another volume, where rename fails with EXDEV), and a folder
+  // that refuses writes fails here, before anything is downloaded or replaced.
+  await system.mkdir(appsDir)
+  const stagingDir = await system.mkdtemp(join(appsDir, '.codeburn-menubar-'))
+  let keepStaging = false
   try {
     const archivePath = join(stagingDir, zip.name)
     system.log(`Downloading ${zip.name}...`)
@@ -215,9 +220,10 @@ export async function installMenubarApp(
     }
 
     system.log('Unpacking...')
-    await system.runCommand('/usr/bin/unzip', ['-q', archivePath, '-d', stagingDir])
+    const unpackDir = join(stagingDir, 'new')
+    await system.runCommand('/usr/bin/unzip', ['-q', archivePath, '-d', unpackDir])
 
-    const unpackedApp = join(stagingDir, APP_BUNDLE_NAME)
+    const unpackedApp = join(unpackDir, APP_BUNDLE_NAME)
     if (!(await system.exists(unpackedApp))) {
       throw new Error(`Archive did not contain ${APP_BUNDLE_NAME}.`)
     }
@@ -227,19 +233,47 @@ export async function installMenubarApp(
     // was delivered via curl/fetch instead of the Mac App Store.
     await system.runCommand('/usr/bin/xattr', ['-dr', 'com.apple.quarantine', unpackedApp]).catch(() => {})
 
-    await system.mkdir(appsDir)
+    const backupPath = join(stagingDir, 'previous', APP_BUNDLE_NAME)
     if (alreadyInstalled) {
-      // Kill the running copy before replacing its bundle so `mv` can proceed cleanly and the
-      // user ends up on the new version.
+      // Kill the running copy before replacing its bundle so the user ends up on the new
+      // version. The old bundle is moved aside, not deleted: until the new one is in place
+      // it is the only working copy.
       await system.killRunningApp()
-      await system.rm(targetPath)
+      await system.mkdir(dirname(backupPath))
+      await system.rename(targetPath, backupPath)
     }
-    await system.rename(unpackedApp, targetPath)
+    try {
+      await system.rename(unpackedApp, targetPath)
+    } catch (err) {
+      if (alreadyInstalled) {
+        try {
+          await system.rename(backupPath, targetPath)
+        } catch (restoreErr) {
+          keepStaging = true
+          throw new Error(
+            `${errorMessage(err)}. The previous version could not be moved back ` +
+            `(${errorMessage(restoreErr)}); it is preserved at ${backupPath}. ` +
+            `Move it to ${targetPath} to restore it.`,
+          )
+        }
+      }
+      throw err
+    }
 
     system.log('Launching CodeBurn Menubar...')
     await system.runCommand('/usr/bin/open', [targetPath])
     return { installedPath: targetPath, launched: true }
   } finally {
-    await system.rm(stagingDir)
+    // Best effort: by now the install has either succeeded or been rolled back, so a
+    // leftover staging folder must not turn that outcome into a failure.
+    if (!keepStaging) {
+      await system.rm(stagingDir).catch((err: unknown) => {
+        system.log(`Warning: could not remove ${stagingDir} (${errorMessage(err)}); it is safe to delete.`)
+      })
+    }
   }
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
 }

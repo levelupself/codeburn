@@ -346,7 +346,7 @@ For lighter output, use `status --format json` (today and month totals only) or 
 codeburn menubar
 ```
 
-One command: downloads the latest `.app`, installs into `~/Applications`, and launches it. Re-run with `--force` to reinstall. Native Swift and SwiftUI app lives in `mac/` (see `mac/README.md` for build details).
+One command: downloads the latest `.app`, installs into `~/Applications`, and launches it. Re-run with `--force` to reinstall. A reinstall stages the new bundle inside `~/Applications` and keeps the installed copy until the new one is in place; if the replacement fails, the previous copy is put back. Native Swift and SwiftUI app lives in `mac/` (see `mac/README.md` for build details).
 
 The menubar icon always shows today's spend (so $0 is normal if you have not used AI tools today). Click to open a popover with agent tabs, period switcher (Today, 7 Days, 30 Days, Month, All), Trend, Forecast, Pulse, Stats, and Plan insights, activity and model breakdowns, optimize findings, and CSV/JSON export. Refreshes every 30 seconds.
 
