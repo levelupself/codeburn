@@ -3,7 +3,7 @@ import { join } from 'path'
 import { homedir } from 'os'
 
 import { calculateCost } from '../models.js'
-import { readCachedResults, writeCachedResults } from '../cursor-cache.js'
+import { fingerprintCursorSource, readCachedResults, writeCachedResults, type CachedCursorCall } from '../cursor-cache.js'
 import { isSqliteAvailable, getSqliteLoadError, openDatabase, type SqliteDatabase } from '../sqlite.js'
 import type { Provider, SessionSource, SessionParser, ParsedProviderCall } from './types.js'
 
@@ -93,6 +93,11 @@ function resolveModel(raw: string | null): string {
   return raw
 }
 
+// Cursor rows carry only fresh input and output; cold and cached calls share this charge.
+function priceCall(pricingModel: string, inputTokens: number, outputTokens: number): number {
+  return calculateCost(pricingModel, inputTokens, outputTokens, 0, 0, 0)
+}
+
 function modelForDisplay(raw: string | null): string {
   if (!raw || raw === 'default') return 'cursor-auto'
   return raw
@@ -170,8 +175,8 @@ function buildUserMessageMap(db: SqliteDatabase, timeFloor: string): Map<string,
   return map
 }
 
-function parseBubbles(db: SqliteDatabase, seenKeys: Set<string>): { calls: ParsedProviderCall[] } {
-  const results: ParsedProviderCall[] = []
+function parseBubbles(db: SqliteDatabase, seenKeys: Set<string>): { calls: CachedCursorCall[] } {
+  const results: CachedCursorCall[] = []
   let skipped = 0
 
   const LOOKBACK_DAYS = 180
@@ -212,7 +217,7 @@ function parseBubbles(db: SqliteDatabase, seenKeys: Set<string>): { calls: Parse
       const pricingModel = resolveModel(row.model)
       const displayModel = modelForDisplay(row.model)
 
-      const costUSD = calculateCost(pricingModel, inputTokens, outputTokens, 0, 0, 0)
+      const costUSD = priceCall(pricingModel, inputTokens, outputTokens)
 
       const timestamp = createdAt || new Date().toISOString()
       const convMessages = userMessages.get(conversationId) ?? []
@@ -243,6 +248,7 @@ function parseBubbles(db: SqliteDatabase, seenKeys: Set<string>): { calls: Parse
         deduplicationKey: dedupKey,
         userMessage: userText,
         sessionId: conversationId,
+        pricingModel,
       })
     } catch {
       skipped++
@@ -273,8 +279,8 @@ function extractTextLength(content: AgentKvContent[]): number {
   return total
 }
 
-function parseAgentKv(db: SqliteDatabase, seenKeys: Set<string>): { calls: ParsedProviderCall[] } {
-  const results: ParsedProviderCall[] = []
+function parseAgentKv(db: SqliteDatabase, seenKeys: Set<string>): { calls: CachedCursorCall[] } {
+  const results: CachedCursorCall[] = []
 
   let rows: AgentKvRow[]
   try {
@@ -347,7 +353,7 @@ function parseAgentKv(db: SqliteDatabase, seenKeys: Set<string>): { calls: Parse
 
     const pricingModel = resolveModel(session.model)
     const displayModel = modelForDisplay(session.model)
-    const costUSD = calculateCost(pricingModel, inputTokens, outputTokens, 0, 0, 0)
+    const costUSD = priceCall(pricingModel, inputTokens, outputTokens)
 
     results.push({
       provider: 'cursor',
@@ -367,6 +373,7 @@ function parseAgentKv(db: SqliteDatabase, seenKeys: Set<string>): { calls: Parse
       deduplicationKey: dedupKey,
       userMessage: session.userText,
       sessionId: requestId,
+      pricingModel,
     })
   }
 
@@ -383,14 +390,19 @@ function createParser(source: SessionSource, seenKeys: Set<string>): SessionPars
 
       const cached = await readCachedResults(source.path)
       if (cached) {
-        for (const call of cached) {
+        for (const { pricingModel, ...call } of cached) {
           if (seenKeys.has(call.deduplicationKey)) continue
           seenKeys.add(call.deduplicationKey)
-          yield call
+          // Reuse parsed tokens, never the persisted derived price. Pricing the stored
+          // model, not the display label, also replays unknown-model diagnostics.
+          yield { ...call, costUSD: priceCall(pricingModel, call.inputTokens, call.outputTokens) }
         }
         return
       }
 
+      // Taken before the database opens: if a commit lands during the parse, the
+      // fingerprint no longer matches and the results are not cached.
+      const fingerprint = await fingerprintCursorSource(source.path)
       let db: SqliteDatabase
       try {
         db = openDatabase(source.path)
@@ -409,9 +421,9 @@ function createParser(source: SessionSource, seenKeys: Set<string>): SessionPars
         const { calls: agentKvCalls } = parseAgentKv(db, seenKeys)
         const calls = [...bubbleCalls, ...agentKvCalls]
 
-        await writeCachedResults(source.path, calls)
+        if (fingerprint) await writeCachedResults(fingerprint, calls)
 
-        for (const call of calls) {
+        for (const { pricingModel: _, ...call } of calls) {
           yield call
         }
       } finally {

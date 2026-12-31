@@ -1,4 +1,4 @@
-import { readdir, stat } from 'fs/promises'
+import { readdir, realpath, stat } from 'fs/promises'
 import { basename, join } from 'path'
 import { readSessionLines } from './fs-utils.js'
 import { calculateCost, getShortModelName } from './models.js'
@@ -526,6 +526,16 @@ function providerCallToTurn(call: ParsedProviderCall): ParsedTurn {
   }
 }
 
+// A SQLite database in WAL mode can commit rows to its `-wal` sibling without touching the
+// main file, so an old main-file mtime does not prove the source predates the range.
+async function walModifiedSince(dbPath: string, since: Date): Promise<boolean> {
+  try {
+    return (await stat(`${await realpath(dbPath)}-wal`)).mtimeMs >= since.getTime()
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ENOENT'
+  }
+}
+
 async function parseProviderSources(
   providerName: string,
   sources: Array<{ path: string; project: string; cwd?: string }>,
@@ -549,7 +559,7 @@ async function parseProviderSources(
       if (dateRange) {
         try {
           const s = await stat(source.path)
-          if (s.mtimeMs < dateRange.start.getTime()) continue
+          if (s.mtimeMs < dateRange.start.getTime() && !await walModifiedSince(source.path, dateRange.start)) continue
         } catch { /* fall through; treat unknown stat as "may contain data" */ }
       }
       const parser = provider.createSessionParser(
