@@ -376,7 +376,7 @@ const autoModelNames: Record<string, string> = {
 }
 
 export function getShortModelName(model: string): string {
-  if (autoModelNames[model]) return autoModelNames[model]
+  if (Object.hasOwn(autoModelNames, model)) return autoModelNames[model]!
   const canonical = resolveAlias(getCanonicalName(model))
   const shortNames: Record<string, string> = {
     'claude-opus-4-7': 'Opus 4.7',

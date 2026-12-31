@@ -769,7 +769,7 @@ export function detectMcpToolCoverage(
 
   const lines: string[] = []
   const removeCommands: string[] = []
-  const unusedCountsByServer: Record<string, number> = {}
+  const unusedCountsByServer: Record<string, number> = Object.create(null)
   const flaggedServers: string[] = []
 
   for (const c of flagged) {

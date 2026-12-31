@@ -15,6 +15,13 @@
 - **Session cost outlier detector.** New `optimize` finding flags sessions costing more than 2x their peer-session average within the same project. Ignores sub-$1 outliers to avoid noise. Requires at least 3 sessions per project for a baseline.
 
 ### Fixed (CLI)
+- **Names like `__proto__`, `constructor` and `toString` are ordinary names everywhere.**
+  The parser already kept them safe, but downstream daily aggregation, JSON reports,
+  CSV export, the menubar payload, the dashboard and `model-alias` rebuilt plain `{}`
+  maps, so a model, provider, tool, command or MCP server with such a name could
+  mutate `Object.prototype`, show up as `[object Object]`, or vanish from totals.
+  Those maps are now null-prototype, display lookups check own keys, and the Semgrep
+  guard covers all of `src/` with a fixture proving it flags unsafe accumulators.
 - **Unrecognised models no longer silently cost $0.** `calculateCost` returns 0 when it
   cannot find a price, which reads exactly like "this really was free". The bundled
   price snapshot had also gone stale and shipped without the Claude 5 family, so a run

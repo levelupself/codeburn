@@ -4,19 +4,28 @@ rules:
     severity: ERROR
     message: >
       Bracket-assign on a map created with `{}` allows prototype pollution when
-      the key comes from external data. Initialize the map with
+      the key comes from external data: `__proto__` selects Object.prototype and
+      `constructor` or `toString` read inherited functions. Initialize the map with
       `Object.create(null)` instead.
     patterns:
       - pattern-either:
           - pattern: $MAP[$KEY] = $MAP[$KEY] ?? $INIT
           - pattern: $MAP[$KEY] = $MAP[$KEY] || $INIT
+          - pattern: $MAP[$KEY] = ($MAP[$KEY] ?? $INIT) + $DELTA
+          - pattern: $MAP[$KEY] = ($MAP[$KEY] || $INIT) + $DELTA
           - pattern: $MAP[$KEY] ??= $INIT
           - pattern: |
               if (!$MAP[$KEY]) $MAP[$KEY] = $INIT
+          # A separate $KEY2: Semgrep misses `const model = m[call.model]` when the
+          # write-back reuses $KEY, because the binding and the property share a name.
+          - pattern: |
+              const $ACC = $MAP[$KEY] ?? $INIT
+              ...
+              $MAP[$KEY2] = $ACC
       - pattern-not-inside: |
           const $MAP = Object.create(null)
           ...
     paths:
       include:
-        - '/src/providers/*.ts'
-        - '/src/parser.ts'
+        - '/src/**/*.ts'
+        - '/src/**/*.tsx'
