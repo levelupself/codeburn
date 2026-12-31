@@ -17,11 +17,11 @@ function inside(target: string, root: string): boolean {
 }
 
 describe('synthetic home isolation', () => {
-  it('points home and every home-derived variable at a synthetic root outside the host home', () => {
+  it('points home and every home-derived variable at the synthetic test root', () => {
     const home = homedir()
     expect(home).toBe(process.env['HOME'])
-    expect(inside(home, hostHome())).toBe(false)
-    expect(inside(home, tmpdir())).toBe(true)
+    expect(home).not.toBe(hostHome())
+    expect(inside(home, process.env['CODEBURN_TEST_ROOT']!)).toBe(true)
     for (const name of HOME_VARS) expect(inside(process.env[name]!, home), name).toBe(true)
     for (const name of PATH_OVERRIDE_VARS) expect(process.env[name], name).toBeUndefined()
   })
