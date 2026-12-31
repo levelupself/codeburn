@@ -14,6 +14,7 @@
     "bundle-litellm": "node scripts/bundle-litellm.mjs",
     "build": "tsup",
     "typecheck": "tsc --noEmit",
+    "typecheck:test": "tsc -p tsconfig.test.json",
     "dev": "tsx src/cli.ts",
     "test": "vitest",
     "test:unit": "vitest --run --project unit",
