@@ -103,9 +103,10 @@ describe('Cursor cache source identity', () => {
   it('never shares results between databases with equal main-file size and mtime', async () => {
     const first = join(root, 'a', 'state.vscdb')
     const second = join(root, 'b', 'state.vscdb')
+    const createdAt = new Date()
     for (const [path, conversation] of [[first, 'conv-a'], [second, 'conv-b']] as const) {
       const writer = await openWriter(path, { wal: false })
-      addBubble(writer, conversation, new Date('2026-12-01T12:00:00.000Z'))
+      addBubble(writer, conversation, createdAt)
     }
     const stamp = new Date('2026-12-02T00:00:00.000Z')
     await utimes(first, stamp, stamp)
