@@ -10,7 +10,11 @@ export const integrationTests = [
   'tests/cli-prototype-keys.test.ts',
   'tests/cli-report-quality.test.ts',
   'tests/codex-cache-large.test.ts',
+  'tests/test-isolation-sentinel.test.ts',
 ]
+
+// Every test file runs in its own synthetic home; see tests/helpers/test-home.ts.
+export const isolationSetupFiles = ['tests/setup/isolated-home.ts']
 
 export default defineConfig({
   test: {
@@ -18,13 +22,17 @@ export default defineConfig({
       {
         test: {
           name: 'unit',
+          setupFiles: isolationSetupFiles,
           exclude: [...configDefaults.exclude, ...integrationTests],
         },
       },
       {
         test: {
           name: 'integration',
+          setupFiles: isolationSetupFiles,
           include: integrationTests,
+          // Spawned CLIs and builds start slowly on loaded machines.
+          testTimeout: 30_000,
         },
       },
     ],

@@ -1,6 +1,7 @@
-// Inherited by build subprocesses through NODE_OPTIONS. Never contacts a service.
+// Loaded in every test process: by the Vitest setup, by CLI children through
+// isolated-home.cjs, and by build subprocesses through NODE_OPTIONS. Never contacts a service.
 const { syncBuiltinESMExports } = require('node:module')
-const deny = () => { throw new Error('Outbound network disabled for build regression') }
+const deny = () => { throw new Error('test: network disabled') }
 // fetch failures reject asynchronously, as real offline failures do. Yoga can then
 // fall back from fetching its embedded data URI to decoding the same bytes locally.
 globalThis.fetch = async () => deny()

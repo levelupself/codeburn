@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtemp, mkdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
-import { tmpdir } from 'node:os'
-import { spawnSync } from 'node:child_process'
+import { mkdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import { createTestHome, runCli } from './helpers/test-home.js'
 
 const unknown = 'fixture-unknown-model'
 let home: string
@@ -13,17 +13,7 @@ let originalMtime: number
 let date: string
 
 function cli(args: string[]) {
-  const result = spawnSync(process.execPath, [
-    '--require', resolve('tests/fixtures/offline-home.cjs'), '--import', 'tsx', 'src/cli.ts', ...args,
-  ], {
-    encoding: 'utf8', timeout: 30_000,
-    env: {
-      ...process.env, HOME: home, CODEBURN_CACHE_DIR: cache, TZ: 'UTC', CODEBURN_TZ: 'UTC',
-      NODE_OPTIONS: '', CODEX_HOME: join(home, '.codex'), CLAUDE_CONFIG_DIR: join(home, '.claude'),
-      XDG_DATA_HOME: join(home, '.local/share'), FACTORY_DIR: join(home, '.factory'),
-      QWEN_DATA_DIR: join(home, '.qwen'), GOOSE_PATH_ROOT: join(home, '.goose'),
-    },
-  })
+  const result = runCli(home, args, { cacheDir: cache })
   expect(result.status, result.stderr).toBe(0)
   return result
 }
@@ -43,7 +33,7 @@ async function coldReport() {
 }
 
 beforeEach(async () => {
-  home = await mkdtemp(join(tmpdir(), 'codeburn-repricing-'))
+  home = await createTestHome('repricing-')
   cache = join(home, 'cache')
   const day = new Date()
   day.setUTCDate(day.getUTCDate() - 10) // Yesterday refresh cannot mask stale historical costs.
@@ -98,7 +88,7 @@ describe('Codex CLI repricing across separate processes', () => {
     expect(removed.cost).toBe(0)
     expect(removed.stderr).toContain(unknown)
     expect(removed.cost).toBe((await coldReport()).cost)
-  }, 30_000)
+  }, 60_000)
 
   it('refreshes historical daily totals after alias and effective price changes', async () => {
     const historyArgs = ['status', '--format', 'menubar-json', '--period', 'all', '--no-optimize']
@@ -129,5 +119,5 @@ describe('Codex CLI repricing across separate processes', () => {
     expect(dayCost()).toBeCloseTo(0.67, 8)
     await setPrice(0.00002)
     expect(dayCost()).toBeCloseTo(1.27, 8)
-  }, 30_000)
+  }, 60_000)
 })

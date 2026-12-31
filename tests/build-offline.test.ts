@@ -3,13 +3,14 @@ import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { expect, it } from 'vitest'
 
+import { denyNetworkPreload } from './helpers/test-home.js'
+
 const root = fileURLToPath(new URL('../', import.meta.url))
 const snapshot = new URL('../src/data/litellm-snapshot.json', import.meta.url)
-const guard = fileURLToPath(new URL('./fixtures/deny-network.cjs', import.meta.url))
 
 it('builds and loads CLI help offline without rewriting the committed price snapshot', () => {
   const before = readFileSync(snapshot)
-  const env = { ...process.env, NODE_OPTIONS: `--require="${guard}"` }
+  const env = { ...process.env, NODE_OPTIONS: `--require="${denyNetworkPreload}"` }
   const build = spawnSync('npm', ['run', 'build'], {
     cwd: root, env, encoding: 'utf8', timeout: 60_000,
   })

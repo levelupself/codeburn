@@ -1,16 +1,10 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
-import { mkdirSync, writeFileSync, rmSync } from 'fs'
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { mkdirSync, writeFileSync } from 'fs'
+import { homedir } from 'os'
 import { join } from 'path'
 
-vi.mock('os', async () => {
-  const actual = await vi.importActual<typeof import('os')>('os')
-  const fs = await vi.importActual<typeof import('fs')>('fs')
-  const fakeHome = fs.mkdtempSync(actual.tmpdir() + '/codeburn-optimize-selection-')
-  process.env['CODEBURN_TEST_SELECTION_HOME'] = fakeHome
-  return { ...actual, homedir: () => fakeHome }
-})
-
-const FAKE_HOME = process.env['CODEBURN_TEST_SELECTION_HOME']!
+// This file's synthetic home (tests/setup/isolated-home.ts), removed after the file.
+const FAKE_HOME = homedir()
 
 import { scanAndDetect, optimizeResultCacheSize } from '../src/optimize.js'
 import { parseAllSessions, clearSessionCache, filterProjectsByName } from '../src/parser.js'
@@ -25,7 +19,6 @@ const DUPE_PROJECT = '-repo-dupe'
 const JUNK_TITLE = 'Claude is reading build/dependency folders'
 const DUPE_TITLE = 'Claude is re-reading the same files'
 
-let prevConfigDir: string | undefined
 let range: DateRange
 
 function writeSession(project: string, sessionId: string, cwd: string, readPaths: string[], extraTools: Array<Record<string, unknown>> = []): void {
@@ -77,8 +70,6 @@ function asCodexProject(project: ProjectSummary): ProjectSummary {
 }
 
 beforeAll(() => {
-  prevConfigDir = process.env['CLAUDE_CONFIG_DIR']
-  process.env['CLAUDE_CONFIG_DIR'] = join(FAKE_HOME, '.claude')
   clearSessionCache()
 
   // Equal call counts and costs: only the waste pattern differs between the projects.
@@ -104,10 +95,7 @@ beforeAll(() => {
 })
 
 afterAll(() => {
-  if (prevConfigDir === undefined) delete process.env['CLAUDE_CONFIG_DIR']
-  else process.env['CLAUDE_CONFIG_DIR'] = prevConfigDir
   clearSessionCache()
-  rmSync(FAKE_HOME, { recursive: true, force: true })
 })
 
 describe('scanAndDetect follows the selected data', () => {

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { tmpdir } from 'node:os'
-import { spawn, spawnSync } from 'node:child_process'
 import stripAnsi from 'strip-ansi'
+
+import { createTestHome, runCli, spawnCli } from './helpers/test-home.js'
 
 // Project, model, tool and shell-command names straight from local logs. Each must survive
 // parsing, aggregation, JSON output, the daily cache and the dashboard as an ordinary name.
@@ -13,21 +13,17 @@ const PRICED = 'claude-sonnet-4-5'
 const PRICED_DISPLAY = 'Sonnet 4.5'
 
 let home: string
-const baseArgs = ['--require', resolve('tests/fixtures/offline-home.cjs'), '--import', 'tsx', 'src/cli.ts']
-function env() {
-  return { ...process.env, HOME: home, CODEBURN_CACHE_DIR: join(home, 'cache'), TZ: 'UTC', CODEBURN_TZ: 'UTC',
-    NODE_OPTIONS: '', CODEX_HOME: join(home, '.codex'), CLAUDE_CONFIG_DIR: join(home, '.claude'),
-    XDG_DATA_HOME: join(home, '.local/share'), FACTORY_DIR: join(home, '.factory'),
-    QWEN_DATA_DIR: join(home, '.qwen'), GOOSE_PATH_ROOT: join(home, '.goose') }
+function run(args: string[]) {
+  return runCli(home, args, { cacheDir: join(home, 'cache') })
 }
 function cli(args: string[]) {
-  const result = spawnSync(process.execPath, [...baseArgs, ...args], { env: env(), encoding: 'utf8', timeout: 30_000 })
+  const result = run(args)
   expect(result.status, result.stderr).toBe(0)
   return result.stdout
 }
 
 beforeEach(async () => {
-  home = await mkdtemp(join(tmpdir(), 'codeburn-proto-keys-'))
+  home = await createTestHome('proto-keys-')
   const timestamp = new Date().toISOString()
   for (const name of HOSTILE) {
     const dir = join(home, '.claude/projects', name)
@@ -54,7 +50,7 @@ afterEach(async () => { await rm(home, { recursive: true, force: true }) })
 
 describe('prototype-named keys through the CLI', { timeout: 60_000 }, () => {
   it('stores, lists, prices and removes a model alias for each hostile name', () => {
-    const missing = spawnSync(process.execPath, [...baseArgs, 'model-alias', '--remove', 'toString'], { env: env(), encoding: 'utf8', timeout: 30_000 })
+    const missing = run(['model-alias', '--remove', 'toString'])
     expect(missing.status).toBe(1)
     expect(missing.stderr).toContain('Alias not found: toString')
     for (const name of HOSTILE) cli(['model-alias', name, PRICED])
@@ -141,10 +137,10 @@ describe('prototype-named keys through the CLI', { timeout: 60_000 }, () => {
   })
 
   it('renders hostile names in the dashboard without inherited values', async () => {
-    const child = spawn(process.execPath, [
-      '--require', resolve('tests/fixtures/interactive-tty.cjs'), ...baseArgs,
-      'report', '--provider', 'claude', '--period', 'today', '--refresh', '0',
-    ], { env: { ...env(), CI: 'true', CONTINUOUS_INTEGRATION: 'true' }, stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawnCli(home, ['report', '--provider', 'claude', '--period', 'today', '--refresh', '0'], {
+      cacheDir: join(home, 'cache'), preloads: [resolve('tests/fixtures/interactive-tty.cjs')],
+      env: { CI: 'true', CONTINUOUS_INTEGRATION: 'true' },
+    })
     let output = ''
     let stderr = ''
     child.stdout.on('data', chunk => { output += chunk })

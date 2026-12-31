@@ -422,6 +422,8 @@ node dist/cli.js --help
 
 The suite has two groups, defined in `vitest.config.ts`. `npm run test:unit` gives fast feedback and deliberately omits the integration group: tests that spawn the CLI, run the offline build, or allocate a >60 MB cache payload. `npm run test:integration` runs only that group with at most two workers. The full suite runs both groups together.
 
+Every test file runs in a fresh synthetic home with provider override variables cleared and the network disabled (`tests/setup/isolated-home.ts`). Touching the real home, even through an error the code under test swallows, fails the file. Start CLI child processes through `tests/helpers/test-home.ts` so they get the same isolation; `tests/test-isolation-sentinel.test.ts` proves it against a sentinel home that has provider data at every default path.
+
 CI runs the full suite and both typechecks on Node 22.13.0 (the SQLite floor), current Node 22, and Node 24, alongside Semgrep. The suite's `tests/build-offline.test.ts` performs each entry's single build and checks offline help and the unchanged price snapshot, so CI does not build separately. Node [22.13.0 unflagged node:sqlite](https://nodejs.org/en/blog/release/v22.13.0); earlier Node 22 releases need an experimental flag and are unsupported here.
 
 Price updates are an explicit maintainer action requiring network access:

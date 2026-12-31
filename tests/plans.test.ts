@@ -1,11 +1,8 @@
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-
 import { describe, it, expect } from 'vitest'
 
 import { clearPlan, readPlan, savePlan } from '../src/config.js'
 import { getPresetPlan, isPlanId, isPlanProvider } from '../src/plans.js'
+import { applyTestHome, createTestHome } from './helpers/test-home.js'
 
 describe('plan presets', () => {
   it('resolves builtin presets', () => {
@@ -28,9 +25,7 @@ describe('plan presets', () => {
 
 describe('plan config persistence', () => {
   it('round-trips savePlan/readPlan and clearPlan', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'codeburn-plan-test-'))
-    const previousHome = process.env['HOME']
-    process.env['HOME'] = dir
+    const restoreHome = applyTestHome(await createTestHome('plan-test-'))
 
     try {
       await savePlan({
@@ -52,12 +47,7 @@ describe('plan config persistence', () => {
       await clearPlan()
       expect(await readPlan()).toBeUndefined()
     } finally {
-      if (previousHome === undefined) {
-        delete process.env['HOME']
-      } else {
-        process.env['HOME'] = previousHome
-      }
-      await rm(dir, { recursive: true, force: true })
+      restoreHome()
     }
   })
 })

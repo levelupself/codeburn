@@ -1,31 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { access, mkdtemp, mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { tmpdir } from 'node:os'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import stripAnsi from 'strip-ansi'
+
+import { cliEnv, cliNodeArgs, createTestHome, runCli, spawnCli } from './helpers/test-home.js'
 
 let home: string
 let cache: string
 let timestamp: string
 const unknown = 'fixture-unpriced-quality'
-const baseArgs = ['--require', resolve('tests/fixtures/offline-home.cjs'), '--import', 'tsx', 'src/cli.ts']
-function env() {
-  return { ...process.env, HOME: home, CODEBURN_CACHE_DIR: cache, TZ: 'UTC', CODEBURN_TZ: 'UTC',
-    NODE_OPTIONS: '', CODEX_HOME: join(home, '.codex'), CLAUDE_CONFIG_DIR: join(home, '.claude'),
-    XDG_DATA_HOME: join(home, '.local/share'), FACTORY_DIR: join(home, '.factory'),
-    QWEN_DATA_DIR: join(home, '.qwen'), GOOSE_PATH_ROOT: join(home, '.goose') }
-}
 function cli(args: string[]) {
-  const result = spawnSync(process.execPath, [...baseArgs, ...args], { env: env(), encoding: 'utf8', timeout: 30_000 })
+  const result = runCli(home, args, { cacheDir: cache })
   expect(result.status, result.stderr).toBe(0)
   return result
 }
 function report(args: string[] = []) {
-  const result = spawnSync(process.execPath, [...baseArgs, 'report', '--provider', 'codex', '--format', 'json', ...args], {
-    env: env(), encoding: 'utf8', timeout: 30_000,
-  })
-  expect(result.status, result.stderr).toBe(0)
+  const result = cli(['report', '--provider', 'codex', '--format', 'json', ...args])
   return { data: JSON.parse(result.stdout), stderr: result.stderr }
 }
 async function session(name: string, estimated: boolean, model = 'gpt-5') {
@@ -52,7 +43,7 @@ async function claudeSession(name: string, at: Date, model: string, usage: Recor
   await utimes(file, at, at)
 }
 beforeEach(async () => {
-  home = await mkdtemp(join(tmpdir(), 'codeburn-quality-'))
+  home = await createTestHome('quality-')
   cache = join(home, 'cache')
   timestamp = new Date().toISOString()
   await session('observed', false)
@@ -77,10 +68,10 @@ describe('report data quality', { timeout: 30_000 }, () => {
 
   it('preserves call markers and per-session counts through the parser on warm caches', () => {
     for (let pass = 0; pass < 2; pass++) {
-      const result = spawnSync(process.execPath, [...baseArgs.slice(0, -1), '--input-type=module', '--eval', `
+      const result = spawnSync(process.execPath, [...cliNodeArgs(), '--input-type=module', '--eval', `
         const { parseAllSessions } = await import('./src/parser.ts');
         console.log(JSON.stringify(await parseAllSessions(undefined, 'codex')));
-      `], { env: env(), encoding: 'utf8', timeout: 30_000 })
+      `], { env: cliEnv(home, { CODEBURN_CACHE_DIR: cache }), encoding: 'utf8', timeout: 30_000 })
       expect(result.status, result.stderr).toBe(0)
       const sessions = JSON.parse(result.stdout).flatMap((p: { sessions: unknown[] }) => p.sessions)
       const observed = sessions.find((s: { sessionId: string }) => s.sessionId === 'observed')
@@ -178,10 +169,10 @@ describe('report data quality', { timeout: 30_000 }, () => {
 
   it('shows estimate and pricing warnings before the interactive dashboard exits', async () => {
     await session('unpriced', false, unknown)
-    const child = spawn(process.execPath, [
-      '--require', resolve('tests/fixtures/interactive-tty.cjs'), ...baseArgs,
-      'report', '--provider', 'codex', '--refresh', '0',
-    ], { env: { ...env(), CI: 'true', CONTINUOUS_INTEGRATION: 'true' }, stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawnCli(home, ['report', '--provider', 'codex', '--refresh', '0'], {
+      cacheDir: cache, preloads: [resolve('tests/fixtures/interactive-tty.cjs')],
+      env: { CI: 'true', CONTINUOUS_INTEGRATION: 'true' },
+    })
     let output = ''
     let stderr = ''
     child.stdout.on('data', chunk => { output += chunk })

@@ -1,21 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
-import { tmpdir } from 'node:os'
-import { spawnSync } from 'node:child_process'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
-// The offline-home preload makes every fetch reject, so FX rates are only available
+import { createTestHome, runCli } from './helpers/test-home.js'
+
+// The isolated-home preload makes every fetch reject, so FX rates are only available
 // from a cache file the test writes itself.
 let home: string
-const baseArgs = ['--require', resolve('tests/fixtures/offline-home.cjs'), '--import', 'tsx', 'src/cli.ts']
-function env() {
-  return { ...process.env, HOME: home, CODEBURN_CACHE_DIR: join(home, 'cache'), TZ: 'UTC', CODEBURN_TZ: 'UTC',
-    NODE_OPTIONS: '', CODEX_HOME: join(home, '.codex'), CLAUDE_CONFIG_DIR: join(home, '.claude'),
-    XDG_DATA_HOME: join(home, '.local/share'), FACTORY_DIR: join(home, '.factory'),
-    QWEN_DATA_DIR: join(home, '.qwen'), GOOSE_PATH_ROOT: join(home, '.goose') }
-}
 function run(args: string[]) {
-  const result = spawnSync(process.execPath, [...baseArgs, ...args], { env: env(), encoding: 'utf8', timeout: 30_000 })
+  const result = runCli(home, args, { cacheDir: join(home, 'cache') })
   expect(result.status, result.stderr).toBe(0)
   return result
 }
@@ -33,7 +26,7 @@ async function cacheRate(code: string, rate: number) {
 }
 
 beforeEach(async () => {
-  home = await mkdtemp(join(tmpdir(), 'codeburn-cli-currency-'))
+  home = await createTestHome('cli-currency-')
   const timestamp = new Date().toISOString()
   const dir = join(home, '.codex/sessions', ...timestamp.slice(0, 10).split('-'))
   await mkdir(dir, { recursive: true })
