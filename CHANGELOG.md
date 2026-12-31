@@ -16,14 +16,12 @@
 
 ### Fixed (CLI)
 - **Optimize follows the selected data.** `optimize`, the dashboard optimize
-  view and menubar optimize findings now take session findings only from the
-  Claude sessions in the selected provider, project and period. Before, they
-  scanned every Claude transcript, so a project filter or a non-Claude
-  provider could show waste from unrelated work. The result cache is keyed on
+  view and menubar optimize findings no longer attribute unrelated projects'
+  Claude transcript waste to a selection. See [Optimize](README.md#optimize)
+  for project-directory scoping and global setup checks. The result cache is keyed on
   the selection's identity rather than its project and call counts, so two
   equal-sized selections no longer share findings, and it holds at most 16
-  entries. Global `~/.claude/` setup checks still count invocations from all
-  Claude sessions in the period.
+  entries.
 - **Names like `__proto__`, `constructor` and `toString` are ordinary names everywhere.**
   The parser already kept them safe, but downstream daily aggregation, JSON reports,
   CSV export, the menubar payload, the dashboard and `model-alias` rebuilt plain `{}`
