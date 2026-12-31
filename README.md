@@ -8,7 +8,7 @@
     <a href="https://www.npmjs.com/package/codeburn"><img src="https://img.shields.io/npm/v/codeburn.svg" alt="npm version" /></a>
     <a href="https://www.npmjs.com/package/codeburn"><img src="https://img.shields.io/npm/dt/codeburn.svg" alt="total downloads" /></a>                                                       
     <a href="https://github.com/getagentseal/codeburn/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/codeburn.svg" alt="license" /></a>                                            
-    <a href="https://github.com/getagentseal/codeburn"><img src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg" alt="node version" /></a>                                        
+    <a href="https://github.com/getagentseal/codeburn"><img src="https://img.shields.io/badge/node-%3E%3D22.13.0-brightgreen.svg" alt="node version" /></a>                                        
     <a href="https://discord.gg/pJ2DMWvtAx"><img src="https://img.shields.io/badge/discord-join-5865F2?logo=discord&logoColor=white" alt="Discord" /></a>                                     
     <a href="https://github.com/sponsors/iamtoruk"><img src="https://img.shields.io/badge/sponsor-♥-ea4aaa?logo=github" alt="Sponsor" /></a>                                                  
   </p> 
@@ -132,7 +132,15 @@ The `--provider` flag filters `report`, `today`, `month`, `status`, `export`, `o
 
 **Roo Code and KiloCode** are Cline-family VS Code extensions. CodeBurn reads `ui_messages.json` from each task directory and extracts token usage from `api_req_started` entries.
 
-Adding a new provider is a single file. See `src/providers/codex.ts` for an example.
+### Adding a provider
+
+A provider is one adapter file plus registry wiring and tests:
+
+1. Implement the `Provider` type from `src/providers/types.ts` in `src/providers/<name>.ts` (see `src/providers/codex.ts`). Export a factory that takes the data directory, as `createCodexProvider` does, so tests can point it at a temporary fixture directory.
+2. Register it in `src/providers/index.ts`: add pure-JS adapters to `coreProviders`; adapters that need `node:sqlite` or another optional import get a lazy loader wired into both `getAllProviders` and `getProvider`, like Cursor and OpenCode.
+3. Update the expected core list in `tests/provider-registry.test.ts`, and add `tests/providers/<name>.test.ts` covering at least session discovery and parsing of a representative fixture.
+4. If the provider reports model ids that do not match a price entry, add aliases or display names in `src/models.ts` and test their pricing.
+5. Optionally add the provider to the menu bar tabs (`mac/Sources/CodeBurnMenubar/AppStore.swift`, `gnome/indicator.js`, `gnome/prefs.js`) and to this README's provider table and environment variables.
 
 ## Features
 
@@ -392,6 +400,7 @@ CodeBurn deduplicates messages (by API message ID for Claude, by cumulative toke
 | Variable | Description |
 |----------|-------------|
 | `CLAUDE_CONFIG_DIR` | Override Claude Code data directory (default: `~/.claude`) |
+| `CODEBURN_CACHE_DIR` | Override the directory for the Codex parsed-results, daily aggregate, and Antigravity caches (default: `~/.cache/codeburn`). Cursor results, LiteLLM prices, and exchange rates still use `~/.cache/codeburn`; provider data directories and `~/.config/codeburn` are unaffected |
 | `CODEX_HOME` | Override Codex data directory (default: `~/.codex`) |
 | `FACTORY_DIR` | Override Droid data directory (default: `~/.factory`) |
 | `QWEN_DATA_DIR` | Override Qwen data directory (default: `~/.qwen/projects`) |
@@ -404,13 +413,14 @@ Use Node.js 22.13.0+ and the committed lockfile:
 npm ci
 npm test -- --run            # full suite: unit and integration groups
 npm run typecheck            # production src/ with strict TypeScript settings
+npm run typecheck:test       # tests, tsup.config.ts and vitest.config.ts (tsconfig.test.json)
 npm run build                # offline; bundles committed src/data/litellm-snapshot.json
 node dist/cli.js --help
 ```
 
 The suite has two groups, defined in `vitest.config.ts`. `npm run test:unit` gives fast feedback and deliberately omits the integration group: tests that spawn the CLI, run the offline build, or allocate a >60 MB cache payload. `npm run test:integration` runs only that group with at most two workers. The full suite runs both groups together.
 
-CI runs the full suite and typecheck on Node 22.13.0 (the SQLite floor), current Node 22, and Node 24, alongside Semgrep. The suite's `tests/build-offline.test.ts` performs each entry's single build and checks offline help and the unchanged price snapshot, so CI does not build separately. Node [22.13.0 unflagged node:sqlite](https://nodejs.org/en/blog/release/v22.13.0); earlier Node 22 releases need an experimental flag and are unsupported here.
+CI runs the full suite and both typechecks on Node 22.13.0 (the SQLite floor), current Node 22, and Node 24, alongside Semgrep. The suite's `tests/build-offline.test.ts` performs each entry's single build and checks offline help and the unchanged price snapshot, so CI does not build separately. Node [22.13.0 unflagged node:sqlite](https://nodejs.org/en/blog/release/v22.13.0); earlier Node 22 releases need an experimental flag and are unsupported here.
 
 Price updates are an explicit maintainer action requiring network access:
 

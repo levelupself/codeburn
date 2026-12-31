@@ -9,6 +9,7 @@ function makeTurn(model: string, cost: number, opts: { hasEdits?: boolean; retri
   const defaultTools = opts.tools ?? (opts.hasEdits ? ['Edit'] : ['Read'])
   return {
     timestamp: opts.timestamp ?? '2026-04-15T10:00:00Z',
+    sessionId: 'test-session',
     category: (opts.category ?? 'coding') as ClassifiedTurn['category'],
     retries: opts.retries ?? 0,
     hasEdits: opts.hasEdits ?? false,

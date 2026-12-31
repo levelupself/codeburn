@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 import { computePeriodFromResetDay, getPlanUsage, getPlanUsageFromProjects } from '../src/plan-usage.js'
+import type { ClassifiedTurn, ProjectSummary, SessionSummary } from '../src/types.js'
 
 const { parseAllSessionsMock } = vi.hoisted(() => ({
   parseAllSessionsMock: vi.fn(),
@@ -9,6 +10,69 @@ const { parseAllSessionsMock } = vi.hoisted(() => ({
 vi.mock('../src/parser.js', () => ({
   parseAllSessions: parseAllSessionsMock,
 }))
+
+function turn(timestamp: string, costUSD: number): ClassifiedTurn {
+  return {
+    userMessage: '',
+    timestamp,
+    sessionId: 'test-session',
+    category: 'coding',
+    retries: 0,
+    hasEdits: false,
+    assistantCalls: [{
+      provider: 'claude',
+      model: 'test-model',
+      usage: {
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheCreationInputTokens: 0,
+        cacheReadInputTokens: 0,
+        cachedInputTokens: 0,
+        reasoningTokens: 0,
+        webSearchRequests: 0,
+      },
+      costUSD,
+      tools: [],
+      mcpTools: [],
+      skills: [],
+      hasAgentSpawn: false,
+      hasPlanMode: false,
+      speed: 'standard',
+      timestamp,
+      bashCommands: [],
+      deduplicationKey: `${timestamp}-${costUSD}`,
+    }],
+  }
+}
+
+function project(totalCostUSD: number, turns: ClassifiedTurn[]): ProjectSummary {
+  const session: SessionSummary = {
+    sessionId: 'test-session',
+    project: 'test-project',
+    firstTimestamp: turns[0]?.timestamp ?? '',
+    lastTimestamp: turns[turns.length - 1]?.timestamp ?? '',
+    totalCostUSD,
+    totalInputTokens: 0,
+    totalOutputTokens: 0,
+    totalCacheReadTokens: 0,
+    totalCacheWriteTokens: 0,
+    apiCalls: turns.length,
+    turns,
+    modelBreakdown: {},
+    toolBreakdown: {},
+    mcpBreakdown: {},
+    bashBreakdown: {},
+    categoryBreakdown: {} as SessionSummary['categoryBreakdown'],
+    skillBreakdown: {},
+  }
+  return {
+    project: 'test-project',
+    projectPath: '/test',
+    sessions: [session],
+    totalCostUSD,
+    totalApiCalls: turns.length,
+  }
+}
 
 describe('computePeriodFromResetDay', () => {
   it('uses current month when today is on/after reset day', () => {
@@ -102,17 +166,10 @@ describe('getPlanUsage', () => {
       resetDay: 1,
       setAt: '2026-04-01T00:00:00.000Z',
     }, [
-      {
-        totalCostUSD: 40,
-        sessions: [
-          {
-            turns: [
-              { timestamp: '2026-04-02T12:00:00.000Z', assistantCalls: [{ costUSD: 20 }] },
-              { timestamp: '2026-04-03T12:00:00.000Z', assistantCalls: [{ costUSD: 20 }] },
-            ],
-          },
-        ],
-      },
+      project(40, [
+        turn('2026-04-02T12:00:00.000Z', 20),
+        turn('2026-04-03T12:00:00.000Z', 20),
+      ]),
     ], new Date('2026-04-10T10:00:00.000Z'))
 
     expect(usage.spentApiEquivalentUsd).toBe(40)

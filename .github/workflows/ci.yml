@@ -26,6 +26,7 @@ jobs:
       # build and checks offline help plus the unchanged price snapshot.
       - run: npm test -- --run
       - run: npm run typecheck
+      - run: npm run typecheck:test
       - name: Check tracked files stayed unchanged
         run: git diff --exit-code HEAD
 
