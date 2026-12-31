@@ -1,0 +1,12 @@
+[2m  Analyzing your sessions...[22m
+[2m[22m
+  [1m[38;2;255;140;66mCodeBurn config health[39m[22m[2m  Last 30 Days[22m
+[38;2;102;102;102m  ──────────────────────────────────────────────────────────────[39m
+  1 sessions[38;2;102;102;102m   [39m1 calls[38;2;102;102;102m   [39m[38;2;255;215;0m$0.0081[39m[38;2;102;102;102m   [39mHealth: [1m[38;2;91;245;160mA[39m[22m[2m (100/100)[22m
+
+[38;2;91;245;160m  Nothing to fix. Your setup is lean.[39m
+
+[2m  CodeBurn optimize scans your Claude Code sessions and config for[22m
+[2m  token waste: junk directory reads, duplicate file reads, unused[22m
+[2m  agents/skills/MCP servers, bloated CLAUDE.md, and more.[22m
+
