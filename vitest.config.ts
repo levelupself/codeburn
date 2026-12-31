@@ -5,6 +5,7 @@ import { configDefaults, defineConfig } from 'vitest/config'
 export const integrationTests = [
   'tests/build-offline.test.ts',
   'tests/cli-codex-repricing.test.ts',
+  'tests/cli-cursor-repricing.test.ts',
   'tests/cli-menubar.test.ts',
   'tests/cli-plan.test.ts',
   'tests/cli-prototype-keys.test.ts',

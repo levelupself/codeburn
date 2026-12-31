@@ -30,26 +30,36 @@ attempts a version-suffixed backup before hydration rebuilds the normal backfill
 from provider calls. The version floor is defined in `src/daily-cache.ts`; the
 historical-cache upgrade regression is in `tests/cli-prototype-keys.test.ts`.
 
-## Cursor follow-up
+## Cursor parsed cache
 
-`src/cursor-cache.ts:readCachedResults` still returns stored costs when database
-size and mtime match. `src/providers/cursor.ts` returns those calls before pricing
-or unknown-model registration. Daily context invalidation rebuilds the aggregates
-but cannot correct stale Cursor provider costs. This remains separate provider
-work; the Codex guarantee above does not imply Cursor repricing is fixed.
+Cursor's parsed cache (`src/cursor-cache.ts`, version 3) follows the Codex
+contract: every cached call is repriced with the loaded rates and aliases, which
+also replays unknown-model diagnostics, and the stored cost is only a snapshot.
+Each call keeps its `pricingModel` beside the display `model`, because rows with
+a null or `default` model are priced as `claude-sonnet-4-5` but displayed as
+`cursor-auto`; pricing the display label could apply a `cursor-auto` alias and
+break cold/warm parity. Entries from older versions, or with any call lacking a
+pricing model, are discarded and rebuilt from the unchanged database. Daily
+pricing-context invalidation then rebuilds history from repriced provider calls.
 
-The bounded follow-up is to retain the original pricing model separately from the
-display model in Cursor's parsed cache, then reprice cached calls and replay unknown
-model diagnostics. Preserve `resolveModel`'s default-model behavior: null/default
-is priced as `claude-sonnet-4-5` but displayed as `cursor-auto`; pricing the display
-label instead could newly apply an alias and change cold/warm parity. Invalidate
-old Cursor entries lacking the pricing model, reuse the daily pricing-context
-contract, and exercise separate-process cold/warm, alias add/change/remove, and
-rate-table changes against an unchanged synthetic SQLite database. Include a day
-older than yesterday, unknown and null/default model rows, and the same source
-fingerprint assertions as `tests/cli-codex-repricing.test.ts`. Cursor cache atomic
-writes and `CODEBURN_CACHE_DIR` support are additional follow-up work; neither is
-changed here.
+An entry is reused only for the same canonical database path while the size and
+mtime of both the main file and its `-wal` sibling match. In WAL mode a commit
+can change only the `-wal` file, so the main file alone cannot show new rows; the
+same reason keeps `parseProviderSources` from skipping a source by date when its
+`-wal` file is newer than the range start. The fingerprint is taken before the
+database opens and checked again before writing; a database that changed during
+the parse is not cached. Writes use a unique sibling temporary file, fsync and
+atomic rename; a failed write warns that the disk cache may be stale and keeps the
+last complete file, and dead writers' temporary files are removed. The cache
+honors `CODEBURN_CACHE_DIR`. It holds one database at a time: parsing another
+database path replaces the entry rather than merging, and concurrent processes
+are not merged either (the last complete write wins). A pre-version-3 file left
+in `~/.cache/codeburn` while `CODEBURN_CACHE_DIR` points elsewhere is not read.
+
+Separate-process regressions against an unchanged synthetic SQLite database are
+in `tests/cli-cursor-repricing.test.ts`; source identity, WAL freshness and
+write-failure recovery are in `tests/cursor-cache-source.test.ts` and
+`tests/cursor-cache-write.test.ts`.
 
 ## Price table loading
 
@@ -105,7 +115,8 @@ paths use the model lookup directly. Positive usage with no price is `unpriced`;
 a known rate (including a free rate), or genuinely zero usage, is `priced`.
 Other adapters may use provider-supplied costs or a hidden pricing model, so their
 missing status contributes to `unknownPricingCalls`; it is not classified from a
-numeric zero or from a display label. Cursor's stored-cost limitations above remain.
+numeric zero or from a display label. Cursor's cached calls are repriced, but its
+calls still carry no `pricingStatus`.
 
 `dataQuality` contains `observedCalls`, `estimatedCalls`,
 `unknownProvenanceCalls`, `pricedCalls`, `unpricedCalls`, `unknownPricingCalls`,

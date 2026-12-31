@@ -15,6 +15,15 @@
 - **Session cost outlier detector.** New `optimize` finding flags sessions costing more than 2x their peer-session average within the same project. Ignores sub-$1 outliers to avoid noise. Requires at least 3 sessions per project for a baseline.
 
 ### Fixed (CLI)
+- **Cursor costs follow current prices and new rows after the first run.** Cached
+  Cursor calls are now repriced with the loaded rates and model aliases, and an
+  unknown model is named on warm runs too; rows without a model keep their Sonnet
+  pricing rather than the `cursor-auto` label's alias. The cache now tracks the
+  database path and its `-wal` file, so rows Cursor has committed but not
+  checkpointed are no longer hidden, and two databases never share results. It is
+  written atomically, warns when an update fails, and honors `CODEBURN_CACHE_DIR`.
+  Existing Cursor caches are discarded and rebuilt once. See the
+  [pricing and cache contract](docs/cache-pricing.md#cursor-parsed-cache).
 - **Optimize follows the selected data.** `optimize`, the dashboard optimize
   view and menubar optimize findings no longer attribute unrelated projects'
   Claude transcript waste to a selection. See [Optimize](README.md#optimize)
