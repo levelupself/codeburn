@@ -54,7 +54,9 @@ filters, never from the process-global warning set or the number of parsing pass
 They therefore survive warm Codex caches and exclude hydration-only usage.
 
 `report --format json` does not hydrate the daily cache: it parses only the
-selected provider/range plus, when a plan is configured, the plan period. It
+selected provider/range plus, for period-based reports with a configured plan,
+the plan period for that plan's provider. Custom `--from`/`--to` reports do not
+load plan usage. It
 therefore neither creates nor refreshes `daily-cache.json`, and its stderr
 unknown-model warning names only models met by those parses, matching
 `today`/`month --format json`. Dashboard, `status` and menubar still hydrate.
