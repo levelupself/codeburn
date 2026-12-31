@@ -45,7 +45,7 @@ beforeEach(async () => {
 })
 afterEach(async () => { await rm(home, { recursive: true, force: true }) })
 
-describe('report data quality', () => {
+describe('report data quality', { timeout: 30_000 }, () => {
   it('distinguishes observed and estimated calls on cold and warm reports', async () => {
     for (let pass = 0; pass < 2; pass++) {
       const { data, stderr } = report()

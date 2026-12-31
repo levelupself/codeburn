@@ -274,7 +274,7 @@ codeburn currency              # show current setting
 codeburn currency --reset      # back to USD
 ```
 
-Any [ISO 4217 currency code](https://en.wikipedia.org/wiki/ISO_4217#List_of_ISO_4217_currency_codes) is supported (162 currencies). Exchange rates fetched from [Frankfurter](https://www.frankfurter.app/) (European Central Bank data, free, no API key) and cached for 24 hours. Config stored at `~/.config/codeburn/config.json`. The currency setting applies everywhere: dashboard, status bar, menu bar, CSV/JSON exports, and JSON API output.
+Any [ISO 4217 currency code](https://en.wikipedia.org/wiki/ISO_4217#List_of_ISO_4217_currency_codes) is supported (162 currencies). Exchange rates fetched from [Frankfurter](https://www.frankfurter.app/) (European Central Bank data, free, no API key) and cached for 24 hours. In the CLI, if no valid, unexpired cached rate is available and fetching fails (offline, a 5-second timeout, or an invalid response), costs are shown and labelled in USD, with a warning on stderr. The saved currency is kept and retried on the next invocation; `codeburn currency` reports the rate as unavailable. A valid fetched rate is used even if it cannot be cached. The native macOS app handles exchange rates separately. Config stored at `~/.config/codeburn/config.json`. The currency setting applies everywhere: dashboard, status bar, menu bar, CSV/JSON exports, and JSON API output.
 
 ### Model Aliases
 
