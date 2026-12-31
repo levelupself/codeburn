@@ -22,10 +22,10 @@ jobs:
       - run: npm ci
       - name: Require built-in SQLite (provider tests must not skip)
         run: node -e "require('node:sqlite')"
+      # Runs both test groups; tests/build-offline.test.ts performs this entry's only
+      # build and checks offline help plus the unchanged price snapshot.
       - run: npm test -- --run
       - run: npm run typecheck
-      - run: npm run build
-      - run: node dist/cli.js --help
       - name: Check tracked files stayed unchanged
         run: git diff --exit-code HEAD
 
