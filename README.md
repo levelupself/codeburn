@@ -189,7 +189,7 @@ API-equivalent estimates, not billed spend.
 
 Fetched from [LiteLLM](https://github.com/BerriAI/litellm) model prices (auto-cached 24 hours at `~/.cache/codeburn/`). Handles input, output, cache write, cache read, and web search costs. Fast mode multiplier for Claude.
 
-A committed LiteLLM price snapshot is bundled with the CLI; its maintenance workflow is described in [Development](#development). Models in it can be priced without network access. If the runtime refresh fails (offline, proxy, `raw.githubusercontent.com` unreachable), CodeBurn falls back to that snapshot and says so on stderr instead of quietly serving prices it could not verify. A model name that matches no price entry exactly resolves to the longest matching prefix, so a lookup never depends on LiteLLM's arbitrary key ordering.
+A committed LiteLLM price snapshot is bundled with the CLI; its maintenance workflow is described in [Development](#development). Models in it can be priced without network access. If the runtime refresh fails, CodeBurn falls back to that snapshot and says so on stderr instead of quietly serving prices it could not verify. See [price table loading](docs/cache-pricing.md#price-table-loading) for validation, timeout, and cache persistence behavior. A model name that matches no price entry exactly resolves to the longest matching prefix, so a lookup never depends on LiteLLM's arbitrary key ordering.
 
 A model CodeBurn cannot price is counted as `$0.00`, which reads exactly like "this was free". So after every command it names the unpriced models on stderr — stderr specifically, so `--format json` stdout stays machine-readable — and points at the per-model breakdown, which shows their real call counts against `$0.00`. See [Model Aliases](#model-aliases) to price one yourself. Cache-specific guarantees and the remaining Cursor limitation are documented in the [pricing and cache contract](docs/cache-pricing.md).
 
@@ -346,7 +346,7 @@ For lighter output, use `status --format json` (today and month totals only) or 
 codeburn menubar
 ```
 
-One command: downloads the latest `.app`, installs into `~/Applications`, and launches it. Re-run with `--force` to reinstall. Native Swift and SwiftUI app lives in `mac/` (see `mac/README.md` for build details).
+One command: downloads the latest `.app`, installs into `~/Applications`, and launches it. Re-run with `--force` to reinstall. A reinstall stages the new bundle inside `~/Applications` and keeps the installed copy until the new one is in place; if moving the replacement into place fails, restoration of the previous copy is attempted. If restoration also fails, the error names the preserved backup and its recovery destination. A restored app is not relaunched automatically. Cleanup failures produce a warning; a launch failure after replacement reports failure but leaves the new bundle installed. Native Swift and SwiftUI app lives in `mac/` (see `mac/README.md` for build details).
 
 The menubar icon always shows today's spend (so $0 is normal if you have not used AI tools today). Click to open a popover with agent tabs, period switcher (Today, 7 Days, 30 Days, Month, All), Trend, Forecast, Pulse, Stats, and Plan insights, activity and model breakdowns, optimize findings, and CSV/JSON export. Refreshes every 30 seconds.
 
