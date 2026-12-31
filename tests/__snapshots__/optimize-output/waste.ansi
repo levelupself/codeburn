@@ -1,0 +1,150 @@
+[2m  Analyzing your sessions...[22m
+[2m[22m
+  [1m[38;2;255;140;66mCodeBurn config health[39m[22m[2m  Last 30 Days[22m
+[38;2;102;102;102m  ──────────────────────────────────────────────────────────────[39m
+  5 sessions[38;2;102;102;102m   [39m24 calls[38;2;102;102;102m   [39m[38;2;255;215;0m$8.43[39m[38;2;102;102;102m   [39mHealth: [1m[38;2;245;91;91mF[39m[22m[2m (20/100, 12 issues)[22m
+
+[38;2;91;245;160m  Potential savings: ~4.4M tokens (~$9.43, ~112% of spend)[39m
+
+[38;2;102;102;102m  ─── [39m[1m1. Session warmup is unusually large[22m[38;2;102;102;102m ───────────────── [39m[38;2;245;91;91mHigh[39m[38;2;102;102;102m ───[39m
+
+  Median cache_creation per call is 120.0K tokens, about
+  70.0K above your baseline of 50.0K. Version 2.1.5 averages
+  120.0K vs 2.1.0 at 90.0K.
+
+[38;2;255;215;0m  Potential savings: ~1.4M tokens (~$3.01)[39m
+
+[38;2;102;102;102m  Check for recent Claude Code updates or heavy MCP/skill additions. As a workaround (not officially supported):[39m
+[38;2;91;245;224m    export ANTHROPIC_CUSTOM_HEADERS='User-Agent: claude-cli/2.1.98 (external, sdk-cli)'[39m
+
+[38;2;102;102;102m  ─── [39m[1m2. 3 MCP servers configured but never used[22m[38;2;102;102;102m ─────────── [39m[38;2;245;91;91mHigh[39m[38;2;102;102;102m ───[39m
+
+  Never called in this period: oldsrv, unused:two, idle-db.
+  Each server loads ~2000 tokens of tool schema into every
+  session.
+
+[38;2;255;215;0m  Potential savings: ~30.0K tokens (~$0.065)[39m
+
+[38;2;102;102;102m  Remove unused servers:[39m
+[38;2;91;245;224m    claude mcp remove oldsrv[39m
+[38;2;91;245;224m    claude mcp remove unused:two[39m
+[38;2;91;245;224m    claude mcp remove idle-db[39m
+
+[38;2;102;102;102m  ─── [39m[1m3. Claude is reading build/dependency folders[22m[38;2;102;102;102m  [39m[38;2;245;91;91mHigh[39m[38;2;91;245;160m improving ↓ [39m[38;2;102;102;102m ───[39m
+
+  Claude read into node_modules/ (41x), dist/ (4x) (45
+  reads). These are generated or dependency directories, not
+  your code. Tell Claude in CLAUDE.md to avoid them.
+
+[38;2;255;215;0m  Potential savings: ~27.0K tokens (~$0.058)[39m
+
+[38;2;102;102;102m  Append to your project CLAUDE.md:[39m
+[38;2;91;245;224m    Do not read or search files under these directories unless I explicitly ask: node_modules, dist, .git, __pycache__.[39m
+
+[38;2;102;102;102m  ─── [39m[1m4. 1 high-cost session outlier[22m[38;2;102;102;102m ───────────────────── [39m[38;2;255;140;66mMedium[39m[38;2;102;102;102m ───[39m
+
+  Sessions costing more than 2x their peer-session average
+  in the same project: -work-app/app-main on 2026-03-10:
+  $8.42 (1683.0x avg). These usually come from broad
+  prompts, runaway loops, or context-heavy work that should
+  be split into smaller sessions.
+
+[38;2;255;215;0m  Potential savings: ~2.8M tokens (~$5.93)[39m
+
+[38;2;102;102;102m  For expensive work, start with a tighter operating constraint:[39m
+[38;2;91;245;224m    Before making changes, summarize the smallest viable plan. Keep context narrow, avoid broad searches, and stop after the first working patch so I can review before continuing.[39m
+
+[38;2;102;102;102m  ─── [39m[1m5. 1 MCP server with low tool coverage[22m[38;2;102;102;102m ───────────── [39m[38;2;255;140;66mMedium[39m[38;2;102;102;102m ───[39m
+
+  Schema for unused tools is loaded into the system prompt
+  every session and carried in the cached prefix on every
+  turn. bigsrv: 1/14 tools used (7% coverage) across 3
+  sessions.
+
+[38;2;255;215;0m  Potential savings: ~140.4K tokens (~$0.302)[39m
+
+[38;2;102;102;102m  Remove the underused server, or trim its tools in your MCP config:[39m
+[38;2;91;245;224m    claude mcp remove 'bigsrv'[39m
+
+[38;2;102;102;102m  ─── [39m[1m6. Shrink bash output limit[22m[38;2;102;102;102m ──────────────────────── [39m[38;2;255;140;66mMedium[39m[38;2;102;102;102m ───[39m
+
+  Your bash output cap is 50K chars (configured). Most
+  output fits in 15K. The extra ~8.8K tokens per bash call
+  is trailing noise.
+
+[38;2;255;215;0m  Potential savings: ~8.8K tokens (~$0.019)[39m
+
+[38;2;102;102;102m  Add to ~/.zshrc or ~/.bashrc:[39m
+[38;2;91;245;224m    export BASH_MAX_OUTPUT_LENGTH=15000[39m
+
+[38;2;102;102;102m  ─── [39m[1m7. Claude is re-reading the same files[22m[38;2;102;102;102m ───────────── [39m[38;2;255;140;66mMedium[39m[38;2;102;102;102m ───[39m
+
+  13 redundant re-reads across sessions. Top repeats: app.ts
+  (10x), util.ts (5x). Each re-read loads the same content
+  into context again.
+
+[38;2;255;215;0m  Potential savings: ~7.8K tokens (~$0.017)[39m
+
+[38;2;102;102;102m  Point Claude at exact locations in your prompt, for example:[39m
+[38;2;91;245;224m    In <file> lines <start>-<end>, look at the <function> function.[39m
+
+[38;2;102;102;102m  ─── [39m[1m8. Your CLAUDE.md is too long[22m[38;2;102;102;102m ────────────────────── [39m[38;2;255;140;66mMedium[39m[38;2;102;102;102m ───[39m
+
+  ~/work/app/CLAUDE.md (353 lines with 1 @-import).
+  CLAUDE.md plus all @-imported files load into every API
+  call. Trimming below 200 lines saves ~2.0K tokens per
+  call.
+
+[38;2;255;215;0m  Potential savings: ~2.0K tokens (~$0.0043)[39m
+
+[38;2;102;102;102m  Ask Claude to trim it:[39m
+[38;2;91;245;224m    Review CLAUDE.md and all @-imported files. Cut total expanded content to under 200 lines. Remove anything Claude can figure out from the code itself. Keep only rules, gotchas, and non-obvious conventions.[39m
+
+[38;2;102;102;102m  ─── [39m[1m9. 2 custom agents you never use[22m[38;2;102;102;102m ─────────────────── [39m[38;2;255;140;66mMedium[39m[38;2;102;102;102m ───[39m
+
+  Defined in ~/.claude/agents/ but never invoked in this
+  period: planner, writer. Each adds ~80 tokens to the Task
+  tool schema on every session.
+
+[38;2;255;215;0m  Potential savings: ~160 tokens (~$0.0003)[39m
+
+[38;2;102;102;102m  Archive unused agents:[39m
+[38;2;91;245;224m    mv ~/.claude/agents/planner.md ~/.claude/agents/.archived/[39m
+[38;2;91;245;224m    mv ~/.claude/agents/writer.md ~/.claude/agents/.archived/[39m
+
+[38;2;102;102;102m  ─── [39m[1m10. Claude edits more than it reads[22m[38;2;102;102;102m ──────────────────── [39m[38;2;102;102;102mLow[39m[38;2;102;102;102m ───[39m
+
+  Claude made 64 reads and 20 edits (ratio 3.2:1). A healthy
+  ratio is 4+ reads per edit. Editing without reading leads
+  to retries and wasted tokens.
+
+[38;2;255;215;0m  Potential savings: ~9.6K tokens (~$0.021)[39m
+
+[38;2;102;102;102m  Add to your CLAUDE.md:[39m
+[38;2;91;245;224m    Before editing any file, read it first. Before modifying a function, grep for all callers. Research before you edit.[39m
+
+[38;2;102;102;102m  ─── [39m[1m11. 2 slash commands you never use[22m[38;2;102;102;102m ───────────────────── [39m[38;2;102;102;102mLow[39m[38;2;102;102;102m ───[39m
+
+  In ~/.claude/commands/ but not referenced this period:
+  lint, release. Each adds ~60 tokens of definition per
+  session.
+
+[38;2;255;215;0m  Potential savings: ~120 tokens (~$0.0003)[39m
+
+[38;2;102;102;102m  Archive unused commands:[39m
+[38;2;91;245;224m    mv ~/.claude/commands/lint.md ~/.claude/commands/.archived/[39m
+[38;2;91;245;224m    mv ~/.claude/commands/release.md ~/.claude/commands/.archived/[39m
+
+[38;2;102;102;102m  ─── [39m[1m12. 1 skill you never use[22m[38;2;102;102;102m ────────────────────────────── [39m[38;2;102;102;102mLow[39m[38;2;102;102;102m ───[39m
+
+  In ~/.claude/skills/ but not invoked this period: xlsx.
+  Each adds ~80 tokens of metadata to every session.
+
+[38;2;255;215;0m  Potential savings: ~80 tokens (~$0.0002)[39m
+
+[38;2;102;102;102m  Archive unused skill:[39m
+[38;2;91;245;224m    mv ~/.claude/skills/xlsx ~/.claude/skills/.archived/[39m
+
+[38;2;102;102;102m  ──────────────────────────────────────────────────────────────[39m
+[2m  Estimates only.[22m
+
